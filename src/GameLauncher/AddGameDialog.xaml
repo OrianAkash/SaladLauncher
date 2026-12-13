@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Add (or edit) a game the scanners can't find, like Steam's "Add a Non-Steam Game".
+     Two columns so it fits a normal window without scrolling: what to start on the left,
+     how it shows up on the right. -->
+<ContentDialog
+    x:Class="GameLauncher.AddGameDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:GameLauncher.Models"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    PrimaryButtonText="Add game"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    IsPrimaryButtonEnabled="False">
+    <!-- Same type roles as the window (App.xaml): Heading for the title, Label for field names, Body for the rest. -->
+    <ContentDialog.Title>
+        <TextBlock x:Name="DialogTitle" Text="Add a game" Style="{StaticResource HeadingText}" />
+    </ContentDialog.Title>
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">800</x:Double>
+    </ContentDialog.Resources>
+
+    <Grid x:Name="Layout" Width="680" ColumnSpacing="28">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="306" />
+        </Grid.ColumnDefinitions>
+
+        <!-- What to start (not for a game a launcher found: the launcher says how to start it) -->
+        <Grid x:Name="ProgramPanel" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="PROGRAM" Style="{StaticResource LabelText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Grid Grid.Row="1" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="PathBox" PlaceholderText="A game's program, shortcut or launcher link"
+                         TextChanged="PathBox_TextChanged" AutomationProperties.Name="Program" />
+                <Button Grid.Column="1" Content="Browse" Click="Browse_Click" />
+            </Grid>
+            <TextBlock x:Name="PathProblem" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource BodyText}"
+                       Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+            <!-- Like Steam: most games are already in the Start menu, so offer those. -->
+            <TextBlock Grid.Row="3" Text="Or pick one from your Start menu" Margin="0,10,0,0"
+                       Style="{StaticResource BodyText}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBox x:Name="StartMenuFilter" Grid.Row="4" PlaceholderText="Filter"
+                     TextChanged="StartMenuFilter_TextChanged" AutomationProperties.Name="Filter Start menu programs" />
+            <ListView x:Name="StartMenuList" Grid.Row="5" Height="222" SelectionMode="Single" CornerRadius="6"
+                      BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                      SelectionChanged="StartMenuList_SelectionChanged"
+                      AutomationProperties.Name="Start menu programs" />
+        </Grid>
+
+        <!-- How it shows up -->
+        <StackPanel Grid.Column="1" Spacing="16">
+            <StackPanel Spacing="8">
+                <TextBlock Text="NAME" Style="{StaticResource LabelText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <!-- Steam games with a close name show up as you type (typos forgiven): picking one fixes the
+                     spelling and links that game's pictures. -->
+                <AutoSuggestBox x:Name="NameBox" TextChanged="NameBox_TextChanged" SuggestionChosen="NameBox_SuggestionChosen"
+                                QuerySubmitted="NameBox_QuerySubmitted" AutomationProperties.Name="Name">
+                    <AutoSuggestBox.TextBoxStyle>
+                        <!-- Game names aren't dictionary words: no red underlines -->
+                        <Style TargetType="TextBox" BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}">
+                            <Setter Property="IsSpellCheckEnabled" Value="False" />
+                        </Style>
+                    </AutoSuggestBox.TextBoxStyle>
+                    <AutoSuggestBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:SteamMatch">
+                            <Grid ColumnSpacing="10" Padding="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="80" Height="30" CornerRadius="3"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                    <Image Source="{x:Bind Picture}" Stretch="UniformToFill" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" MaxLines="2" />
+                            </Grid>
+                        </DataTemplate>
+                    </AutoSuggestBox.ItemTemplate>
+                </AutoSuggestBox>
+                <TextBlock x:Name="LinkNote" Visibility="Collapsed" Style="{StaticResource BodyText}" FontSize="13"
+                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                           Text="Pictures come from this game on Steam" />
+            </StackPanel>
+            <StackPanel x:Name="ArgsPanel" Spacing="8">
+                <TextBlock Text="LAUNCH OPTIONS" Style="{StaticResource LabelText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBox x:Name="ArgsBox" PlaceholderText="Optional, passed to the game when it starts"
+                         AutomationProperties.Name="Launch options" />
+            </StackPanel>
+            <StackPanel Spacing="8">
+                <TextBlock Text="ART" Style="{StaticResource LabelText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <StackPanel Spacing="2">
+                        <Button x:Name="CoverWell" Width="80" Height="120" Padding="0" CornerRadius="8"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                Click="ChooseCover_Click" AutomationProperties.Name="Choose cover image">
+                            <Grid>
+                                <StackPanel x:Name="CoverHint" VerticalAlignment="Center" Spacing="6">
+                                    <FontIcon Glyph="&#xE710;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="COVER" HorizontalAlignment="Center" Style="{StaticResource LabelText}" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <Image x:Name="CoverPreview" Stretch="UniformToFill" />
+                            </Grid>
+                        </Button>
+                        <HyperlinkButton x:Name="CoverRemove" Content="Remove" Padding="4,2" FontSize="12"
+                                         HorizontalAlignment="Center" Visibility="Collapsed" Click="CoverRemove_Click"
+                                         AutomationProperties.Name="Remove cover image" />
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <Button x:Name="BannerWell" Width="214" Height="120" Padding="0" CornerRadius="8"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                Click="ChooseBanner_Click" AutomationProperties.Name="Choose banner image">
+                            <Grid>
+                                <StackPanel x:Name="BannerHint" VerticalAlignment="Center" Spacing="6">
+                                    <FontIcon Glyph="&#xE710;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="BANNER" HorizontalAlignment="Center" Style="{StaticResource LabelText}" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <Image x:Name="BannerPreview" Stretch="UniformToFill" />
+                            </Grid>
+                        </Button>
+                        <HyperlinkButton x:Name="BannerRemove" Content="Remove" Padding="4,2" FontSize="12"
+                                         HorizontalAlignment="Center" Visibility="Collapsed" Click="BannerRemove_Click"
+                                         AutomationProperties.Name="Remove banner image" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="ArtNote" Style="{StaticResource BodyText}" FontSize="13"
+                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                           Text="Optional, the cover is the tall tile (about 600 by 900 pixels) and the banner is the wide picture shown when it's the game you played last" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</ContentDialog>

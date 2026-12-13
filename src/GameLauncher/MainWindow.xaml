@@ -1,0 +1,777 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="GameLauncher.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:GameLauncher.Models"
+    Title="Salad Launcher">
+
+    <!-- Backdrop: frosted glass (FrostedBackdrop.cs), set in code so it can respect "Transparency effects".
+         Type roles (Heading, Name, Body, Label) live in App.xaml so dialogs share them. -->
+    <Grid x:Name="Root" CharacterReceived="Root_CharacterReceived" KeyboardAcceleratorPlacementMode="Hidden">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FindAccelerator_Invoked" />
+            <KeyboardAccelerator Modifiers="Control" Key="Z" Invoked="UndoAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
+        <Grid.Resources>
+            <ResourceDictionary>
+            <!-- Fills and hairlines made by the launcher itself. With a Windows contrast theme on they switch to
+                 the theme's own colors (HighContrast), like the built in controls do. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="ContrastWindowFill" Color="Transparent" />
+                    <!-- Play: Windows' accent until a game is picked, then a light shade of that game's main color with
+                         a deep shade of it for the label, and the picked tile's ring in the same light shade (Services/PlayColor.cs, set in MainWindow.Ambient.cs as the
+                         glass takes the game's colors). Only the two Play buttons use the accent button style here. -->
+                    <SolidColorBrush x:Key="PlayFill" Color="{ThemeResource SystemAccentColorLight2}" />
+                    <SolidColorBrush x:Key="PlayFillHover" Color="{ThemeResource SystemAccentColorLight3}" />
+                    <SolidColorBrush x:Key="PlayFillPressed" Color="{ThemeResource SystemAccentColorLight1}" />
+                    <SolidColorBrush x:Key="PlayText" Color="#FF000000" />
+                    <StaticResource x:Key="AccentButtonBackground" ResourceKey="PlayFill" />
+                    <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="PlayFillHover" />
+                    <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="PlayFillPressed" />
+                    <StaticResource x:Key="AccentButtonForeground" ResourceKey="PlayText" />
+                    <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="PlayText" />
+                    <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="PlayText" />
+                    <SolidColorBrush x:Key="PlateFill" Color="#0DFFFFFF" />
+                    <SolidColorBrush x:Key="PlateStroke" Color="#17FFFFFF" />
+                    <SolidColorBrush x:Key="Hairline" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="SegmentHoverFill" Color="#0FFFFFFF" />
+                    <SolidColorBrush x:Key="SegmentPressedFill" Color="#08FFFFFF" />
+                    <!-- The picked launcher's fill is a thumb that slides between segments (MainWindow.TopBar.cs), so the
+                         segment itself only adds a faint layer on hover. -->
+                    <SolidColorBrush x:Key="SegmentSelectedFill" Color="Transparent" />
+                    <SolidColorBrush x:Key="SegmentSelectedHoverFill" Color="#0DFFFFFF" />
+                    <SolidColorBrush x:Key="SegmentSelectedPressedFill" Color="Transparent" />
+                    <SolidColorBrush x:Key="SegmentThumbFill" Color="#29FFFFFF" />
+                    <SolidColorBrush x:Key="SegmentThumbStroke" Color="#14FFFFFF" />
+                    <!-- Top bar: a layer of its own over the page, heavier and frostier than the glass under the games
+                         (which scroll under it, blurred), with a hairline where light catches its lower edge. With
+                         "Transparency effects" off it is a flat color a step lighter than the page. -->
+                    <AcrylicBrush x:Key="TopBarMaterial" TintColor="#FF1A1C21" TintOpacity="0.6" TintLuminosityOpacity="0.92" FallbackColor="#FF222429" />
+                    <SolidColorBrush x:Key="TopBarEdge" Color="#1FFFFFFF" />
+                    <!-- Search: a glass circle that grows into a capsule (drawn in code, so the colors are read there). -->
+                    <SolidColorBrush x:Key="SearchPlateFill" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="SearchPlateHover" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="SearchPlateStroke" Color="#12FFFFFF" />
+                    <SolidColorBrush x:Key="SearchPlateStrokeFocused" Color="#4DFFFFFF" />
+                    <SolidColorBrush x:Key="SegmentActiveText" Color="{ThemeResource TextFillColorPrimary}" />
+                    <!-- Search's hint: just "Search", faint -->
+                    <SolidColorBrush x:Key="SearchPlaceholder" Color="#66FFFFFF" />
+                    <!-- Turbo's switch (TurboSwitchStyle): off, it is the bar's own glass, a capsule like search and the
+                         launchers with a glass ball inside it. On, the capsule turns green, lit softly from inside (a
+                         light green core fading to the edges, nothing spilling outside it), and the ball turns white.
+                         Green is Turbo's own color; blue stays with Play. -->
+                    <SolidColorBrush x:Key="TurboTrackOff" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="TurboTrackOffHover" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="TurboTrackStroke" Color="#17FFFFFF" />
+                    <Thickness x:Key="TurboTrackStrokeThickness">1</Thickness>
+                    <LinearGradientBrush x:Key="TurboTrackOn" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#FF2CC269" />
+                        <GradientStop Offset="1" Color="#FF1E9F55" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="TurboTrackOnHover" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#FF36CC73" />
+                        <GradientStop Offset="1" Color="#FF25AA5D" />
+                    </LinearGradientBrush>
+                    <!-- The light inside: brightest left of the middle, where the capsule shows beside the ball. Softer than
+                         on the old thin track, since the whole capsule is green now. -->
+                    <RadialGradientBrush x:Key="TurboLight" Center="0.36,0.5" GradientOrigin="0.36,0.45" RadiusX="0.5" RadiusY="0.9">
+                        <GradientStop Offset="0" Color="#8CA8FFD0" />
+                        <GradientStop Offset="0.55" Color="#338CF5B8" />
+                        <GradientStop Offset="1" Color="#0070E8A0" />
+                    </RadialGradientBrush>
+                    <SolidColorBrush x:Key="TurboFlash" Color="#FFC8FFDF" />
+                    <SolidColorBrush x:Key="TurboStroke" Color="#1AFFFFFF" />
+                    <Thickness x:Key="TurboStrokeThickness">1</Thickness>
+                    <SolidColorBrush x:Key="TurboKnobOff" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="TurboKnobOffHover" Color="#45FFFFFF" />
+                    <SolidColorBrush x:Key="TurboKnobOn" Color="#FFF4F6F8" />
+                    <SolidColorBrush x:Key="TurboGlyphOff" Color="#F2FFFFFF" />
+                    <SolidColorBrush x:Key="TurboGlyphOn" Color="#FF0C1A11" />
+                    <!-- The arrow on the Update button: Windows' accent, like the info toast's icon. -->
+                    <SolidColorBrush x:Key="UpdateMark" Color="{ThemeResource SystemAccentColorLight2}" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="PlayFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="ContrastWindowFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PlateFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PlateStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="Hairline" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="SegmentHoverFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SegmentPressedFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SegmentSelectedFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SegmentSelectedHoverFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SegmentSelectedPressedFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SegmentActiveText" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="SegmentThumbFill" Color="Transparent" />
+                    <SolidColorBrush x:Key="SegmentThumbStroke" Color="Transparent" />
+                    <SolidColorBrush x:Key="TopBarMaterial" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="TopBarEdge" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="SearchPlateFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="SearchPlateHover" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="SearchPlateStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="SearchPlateStrokeFocused" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SearchPlaceholder" Color="{ThemeResource SystemColorGrayTextColor}" />
+                    <!-- Turbo's switch keeps outlines here: fills alone don't tell its parts apart. No inner light or flash. -->
+                    <SolidColorBrush x:Key="TurboFlash" Color="Transparent" />
+                    <SolidColorBrush x:Key="TurboLight" Color="Transparent" />
+                    <SolidColorBrush x:Key="TurboTrackOff" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="TurboTrackOffHover" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="TurboTrackStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <Thickness x:Key="TurboTrackStrokeThickness">1.5</Thickness>
+                    <SolidColorBrush x:Key="TurboTrackOn" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="TurboTrackOnHover" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="TurboStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <Thickness x:Key="TurboStrokeThickness">1.5</Thickness>
+                    <SolidColorBrush x:Key="TurboKnobOff" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="TurboKnobOffHover" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="TurboKnobOn" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    <SolidColorBrush x:Key="TurboGlyphOff" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="TurboGlyphOn" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="UpdateMark" Color="{ThemeResource SystemColorButtonTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- Turbo's switch: a 34 px capsule like search and the launchers, with a 28 px ball inside it that carries
+                 a controller, no words. The ball's place is set in code (MainWindow.Turbo.cs): it slides when clicked
+                 (and, turning on, strains before it gets there), and snaps from the keyboard. The green sits on a
+                 layer of its own (Charge) over the glass, so the code can flicker it while the ball strains. -->
+            <Style x:Key="TurboSwitchStyle" TargetType="ToggleButton">
+                <Setter Property="Width" Value="60" />
+                <Setter Property="Height" Value="34" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="17" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-2" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <!-- No corner clip here: the ball squashes, and overshoots to the capsule's edge, while it strains. -->
+                            <Grid x:Name="Body" Background="Transparent">
+                                <Border x:Name="Track" CornerRadius="17" Background="{ThemeResource TurboTrackOff}"
+                                        BorderBrush="{ThemeResource TurboTrackStroke}" BorderThickness="{ThemeResource TurboTrackStrokeThickness}" />
+                                <Border x:Name="Charge">
+                                    <Grid x:Name="Lit" Opacity="0">
+                                        <Border x:Name="TrackFill" CornerRadius="17" Background="{ThemeResource TurboTrackOn}" />
+                                        <Border CornerRadius="17" Background="{ThemeResource TurboLight}" />
+                                    </Grid>
+                                </Border>
+                                <!-- The light swells for a moment as the ball lands, turning on -->
+                                <Border x:Name="Flash" CornerRadius="17" Opacity="0" Background="{ThemeResource TurboFlash}" />
+                                <Grid x:Name="Knob" Width="28" Height="28" CornerRadius="14" Margin="3,0,0,0" HorizontalAlignment="Left"
+                                      VerticalAlignment="Center" Background="{ThemeResource TurboKnobOff}"
+                                      BorderBrush="{ThemeResource TurboStroke}" BorderThickness="{ThemeResource TurboStrokeThickness}">
+                                    <FontIcon x:Name="Glyph" Glyph="&#xE7FC;" FontSize="14" IsTextScaleFactorEnabled="False"
+                                              Foreground="{ThemeResource TurboGlyphOff}" />
+                                </Grid>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.Background" Value="{ThemeResource TurboTrackOffHover}" />
+                                                <Setter Target="Knob.Background" Value="{ThemeResource TurboKnobOffHover}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Track.Background" Value="{ThemeResource TurboTrackOffHover}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Body.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="Lit.Opacity" Value="1" />
+                                                <Setter Target="Knob.Background" Value="{ThemeResource TurboKnobOn}" />
+                                                <Setter Target="Glyph.Foreground" Value="{ThemeResource TurboGlyphOn}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Lit.Opacity" Value="1" />
+                                                <Setter Target="TrackFill.Background" Value="{ThemeResource TurboTrackOnHover}" />
+                                                <Setter Target="Knob.Background" Value="{ThemeResource TurboKnobOn}" />
+                                                <Setter Target="Glyph.Foreground" Value="{ThemeResource TurboGlyphOn}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Lit.Opacity" Value="1" />
+                                                <Setter Target="Knob.Background" Value="{ThemeResource TurboKnobOn}" />
+                                                <Setter Target="Glyph.Foreground" Value="{ThemeResource TurboGlyphOn}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Lit.Opacity" Value="1" />
+                                                <Setter Target="Knob.Background" Value="{ThemeResource TurboKnobOn}" />
+                                                <Setter Target="Glyph.Foreground" Value="{ThemeResource TurboGlyphOn}" />
+                                                <Setter Target="Body.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- A launcher filter: one segment of the launcher group. The picked one gets a raised fill;
+                 no accent color (that is kept for Play) and no underline. -->
+            <Style x:Key="SegmentStyle" TargetType="ListViewItem">
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="Padding" Value="15,0,15,0" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="CharacterSpacing" Value="80" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-1" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListViewItem">
+                            <ListViewItemPresenter
+                                Control.IsTemplateFocusTarget="True"
+                                FocusVisualMargin="{TemplateBinding FocusVisualMargin}"
+                                SelectionCheckMarkVisualEnabled="False"
+                                SelectionIndicatorVisualEnabled="False"
+                                CheckMode="Overlay"
+                                Background="Transparent"
+                                PointerOverBackground="{ThemeResource SegmentHoverFill}"
+                                PressedBackground="{ThemeResource SegmentPressedFill}"
+                                SelectedBackground="{ThemeResource SegmentSelectedFill}"
+                                SelectedPointerOverBackground="{ThemeResource SegmentSelectedHoverFill}"
+                                SelectedPressedBackground="{ThemeResource SegmentSelectedPressedFill}"
+                                PointerOverForeground="{ThemeResource SegmentActiveText}"
+                                SelectedForeground="{ThemeResource SegmentActiveText}"
+                                CornerRadius="14"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                ContentMargin="{TemplateBinding Padding}" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <SolidColorBrush x:Key="ToastInfoBrush" Color="{ThemeResource SystemAccentColorLight2}" />
+            <SolidColorBrush x:Key="ToastSuccessBrush" Color="#6CCB5F" />
+            <SolidColorBrush x:Key="ToastWarningBrush" Color="#FCE100" />
+            <SolidColorBrush x:Key="ToastErrorBrush" Color="#FF99A4" />
+
+            <!-- Tile container: quiet hover, and a 2px accent ring on the tile Enter will launch.
+                 Corner radius is the cover's 8 plus the 8 of padding, so the two curves stay concentric. -->
+            <Style x:Key="TileItemStyle" TargetType="GridViewItem">
+                <Setter Property="Margin" Value="4" />
+                <Setter Property="Padding" Value="8" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-3" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridViewItem">
+                            <ListViewItemPresenter
+                                ContentTransitions="{TemplateBinding ContentTransitions}"
+                                Control.IsTemplateFocusTarget="True"
+                                FocusVisualMargin="{TemplateBinding FocusVisualMargin}"
+                                FocusVisualPrimaryBrush="{TemplateBinding FocusVisualPrimaryBrush}"
+                                FocusVisualPrimaryThickness="{TemplateBinding FocusVisualPrimaryThickness}"
+                                FocusVisualSecondaryBrush="{TemplateBinding FocusVisualSecondaryBrush}"
+                                FocusVisualSecondaryThickness="{TemplateBinding FocusVisualSecondaryThickness}"
+                                SelectionCheckMarkVisualEnabled="False"
+                                CheckMode="Overlay"
+                                PointerOverBackground="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                PressedBackground="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                SelectedBackground="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                SelectedPointerOverBackground="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                SelectedPressedBackground="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                SelectedBorderThickness="2"
+                                SelectedBorderBrush="{ThemeResource PlayFill}"
+                                SelectedPointerOverBorderBrush="{ThemeResource PlayFill}"
+                                SelectedPressedBorderBrush="{ThemeResource PlayFill}"
+                                SelectedInnerBorderBrush="Transparent"
+                                PointerOverBorderBrush="Transparent"
+                                DragOpacity="{ThemeResource ListViewItemDragThemeOpacity}"
+                                DisabledOpacity="{ThemeResource ListViewItemDisabledThemeOpacity}"
+                                CornerRadius="16"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                ContentMargin="{TemplateBinding Padding}" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- The tile menu: one for every tile (a menu per tile would be made again with every tile). Which
+                 game it is for, and which items show, is set as it opens (TileMenu_Opening). -->
+            <MenuFlyout x:Key="TileMenu" Opening="TileMenu_Opening">
+                <MenuFlyoutItem Text="Play" Click="Play_Click" AutomationProperties.AutomationId="Play">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE768;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Open install folder" Click="OpenFolder_Click" AutomationProperties.AutomationId="Folder">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE838;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Edit" Click="EditGame_Click" AutomationProperties.AutomationId="Edit">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Text="Hide from library" Click="Hide_Click" AutomationProperties.AutomationId="Hide"
+                                KeyboardAcceleratorTextOverride="Delete">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1A;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Show in library" Click="Unhide_Click" AutomationProperties.AutomationId="Unhide">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7B3;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Remove from library" Click="Remove_Click" AutomationProperties.AutomationId="Remove">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+            </MenuFlyout>
+
+            <Style x:Key="BareButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-2" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            </ResourceDictionary>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Under a Windows contrast theme: the theme's window color, opaque, instead of the frosted glass.
+             Transparent otherwise. -->
+        <Rectangle Grid.RowSpan="3" Fill="{ThemeResource ContrastWindowFill}" IsHitTestVisible="False" />
+
+        <!-- The picked game's colors, washed through the glass under everything (MainWindow.Ambient.cs). -->
+        <Grid x:Name="Ambient" Grid.RowSpan="3" IsHitTestVisible="False" />
+
+        <!-- Top bar: the title bar and the toolbar are one layer of their own (MainWindow.TopBar.cs), a heavier
+             frosted material than the page. The games start under it and scroll under it, blurred, so it reads
+             as a pane floating over them; a hairline marks its lower edge and a soft shadow joins it once
+             something is underneath. -->
+        <Border x:Name="TopBarPlate" Grid.RowSpan="2" Canvas.ZIndex="1"
+                Background="{ThemeResource TopBarMaterial}" BorderBrush="{ThemeResource TopBarEdge}" BorderThickness="0,0,0,1"
+                SizeChanged="TopBarPlate_SizeChanged" />
+
+        <!-- Title bar (drag region) -->
+        <Grid x:Name="AppTitleBar" Canvas.ZIndex="2" Padding="16,0,0,0" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <FontIcon Glyph="&#xE7FC;" FontSize="14" VerticalAlignment="Center"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Grid.Column="1" Text="Salad Launcher" VerticalAlignment="Center" FontSize="12" TextLineBounds="Tight"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Grid>
+
+        <!-- Toolbar: search on the left, the launcher group in the middle of the bar, actions on the right. Every
+             control is a capsule 34 tall (at least: they grow with Windows' text size instead of cutting text off),
+             and every label is centered on its capitals. When the window is too narrow (LayoutToolbar), action
+             names fold away, then search narrows, then the launcher group stops being centered on the bar, then it
+             moves to a row of its own, so it is never cut off. -->
+        <Grid x:Name="Toolbar" Grid.Row="1" Canvas.ZIndex="2" Padding="32,0,24,14" ColumnSpacing="20" SizeChanged="Toolbar_SizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Search: a glass circle with a magnifier. Pressing it (or Ctrl+F, or just typing) grows it into a
+                 search field on a spring, out of the circle; it shrinks back once you leave it empty. Its room is
+                 kept all the time, so nothing else moves when it opens. The circle and its growth are drawn in
+                 code (SearchPlate, SearchShell's clip); the text box itself draws no fill or border. -->
+            <Grid x:Name="SearchArea" Width="248" HorizontalAlignment="Left" VerticalAlignment="Center"
+                  SizeChanged="SearchArea_SizeChanged">
+                <Grid.Resources>
+                    <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                </Grid.Resources>
+                <Grid x:Name="SearchPlate" IsHitTestVisible="False" />
+                <Grid x:Name="SearchShell">
+                    <TextBox x:Name="SearchBox" MinHeight="34" BorderThickness="0" Padding="36,9,12,6"
+                             PlaceholderText="Search" PlaceholderForeground="{ThemeResource SearchPlaceholder}"
+                             IsHitTestVisible="False" IsTabStop="False"
+                             TextChanged="SearchBox_TextChanged" KeyDown="SearchBox_KeyDown"
+                             GotFocus="SearchBox_GotFocus" LostFocus="SearchBox_LostFocus"
+                             TextCompositionStarted="SearchBox_TextCompositionStarted"
+                             TextCompositionEnded="SearchBox_TextCompositionEnded"
+                             AutomationProperties.Name="Search games" />
+                </Grid>
+                <FontIcon x:Name="SearchGlyph" Glyph="&#xE721;" FontSize="14" Width="34" HorizontalAlignment="Left"
+                          VerticalAlignment="Center" IsHitTestVisible="False"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button x:Name="SearchButton" Style="{StaticResource BareButtonStyle}" ClickMode="Press" Width="34"
+                        HorizontalAlignment="Left" VerticalAlignment="Stretch" CornerRadius="17"
+                        Click="SearchButton_Click" PointerEntered="SearchButton_PointerEntered" PointerExited="SearchButton_PointerExited"
+                        ToolTipService.ToolTip="Search (Ctrl+F)" AutomationProperties.Name="Search games" />
+            </Grid>
+
+            <!-- The launcher group: a capsule of its own, centered on the bar. The picked launcher sits on a thumb
+                 that slides to the one you click (MainWindow.TopBar.cs). Only launchers live here; hidden games are a
+                 setting (gear menu), not a launcher. -->
+            <Border x:Name="SourceGroup" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Padding="2" CornerRadius="17" BorderThickness="1"
+                    Background="{ThemeResource PlateFill}" BorderBrush="{ThemeResource PlateStroke}">
+                <Grid>
+                    <Grid x:Name="SegmentThumbHost" IsHitTestVisible="False" />
+                    <ListView x:Name="SourceBar" SelectionMode="Single" SelectionChanged="SourceBar_SelectionChanged"
+                              SizeChanged="SourceBar_SizeChanged"
+                              ItemContainerStyle="{StaticResource SegmentStyle}" Padding="0"
+                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                              ScrollViewer.HorizontalScrollMode="Auto" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                              AutomationProperties.Name="Launchers">
+                        <ListView.ItemContainerTransitions>
+                            <TransitionCollection />
+                        </ListView.ItemContainerTransitions>
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="0" />
+                            </ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                    </ListView>
+                </Grid>
+            </Border>
+
+            <StackPanel x:Name="Actions" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <!-- In a narrow window the action names fold away (LayoutToolbar); the icons, tooltips
+                     and Narrator names stay. -->
+                <!-- Update: only there once a new version has downloaded in the background (MainWindow.Update.cs).
+                     Pressing it restarts into the new version. First in the row, so the buttons already there
+                     don't move when it fades in. -->
+                <Button x:Name="UpdateButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="14,0,15,0"
+                        Margin="0,0,6,0" CornerRadius="17" Click="UpdateButton_Click" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Restart to update" AutomationProperties.Name="Update Salad Launcher">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE896;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource UpdateMark}" />
+                        <TextBlock x:Name="UpdateLabel" Text="Update" TextLineBounds="Tight" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <!-- Turbo, off by default: while on, a game started here gets as much of the PC as it can
+                     (Services/Turbo.cs). No words: a switch with a controller, green when on. -->
+                <ToggleButton x:Name="TurboSwitch" Style="{StaticResource TurboSwitchStyle}" Margin="0,0,10,0" VerticalAlignment="Center"
+                              ToolTipService.ToolTip="Turbo" AutomationProperties.Name="Turbo" />
+                <Button x:Name="AddGameButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="14,0,15,0"
+                        CornerRadius="17" Click="AddGame_Click" ToolTipService.ToolTip="Add a game the launcher didn't find (Ctrl+N)"
+                        AutomationProperties.Name="Add game">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Modifiers="Control" Key="N" />
+                    </Button.KeyboardAccelerators>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock x:Name="AddGameLabel" Text="Add game" TextLineBounds="Tight" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <!-- While a scan runs the icon turns into a spinner, in the same spot and size, so nothing
+                     around it moves. -->
+                <Button x:Name="RescanButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="14,0,15,0"
+                        CornerRadius="17" Click="RescanButton_Click" ToolTipService.ToolTip="Look for newly installed games (F5)"
+                        AutomationProperties.Name="Rescan">
+                    <Button.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F5" />
+                    </Button.KeyboardAccelerators>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Grid Width="14" Height="14" VerticalAlignment="Center">
+                            <FontIcon x:Name="RescanIcon" Glyph="&#xE72C;" FontSize="14" />
+                            <ProgressRing x:Name="ScanRing" Width="14" Height="14" MinWidth="0" MinHeight="0"
+                                          IsActive="False" Visibility="Collapsed"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <TextBlock x:Name="RescanLabel" Text="Rescan" TextLineBounds="Tight" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SettingsButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
+                        CornerRadius="17" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
+                    <FontIcon Glyph="&#xE713;" FontSize="14" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="SettingsMenu_Opening">
+                            <ToggleMenuFlyoutItem x:Name="MinimizeToggle" Text="Minimize after launching a game" IsChecked="True" />
+                            <!-- Like "Show hidden files": hidden games join the grid, veiled and marked HIDDEN. -->
+                            <ToggleMenuFlyoutItem x:Name="ShowHiddenToggle" Text="Show hidden games" Click="ShowHidden_Click" />
+                            <MenuFlyoutItem Text="Turbo settings" Click="TurboSettings_Click" />
+                            <!-- "Restart to update" once a new version is in; gone in a copy that isn't installed. -->
+                            <MenuFlyoutItem x:Name="UpdateMenuItem" Text="Check for updates" Click="UpdateMenuItem_Click" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Library -->
+        <GridView x:Name="GamesGrid" Grid.RowSpan="3" Padding="20,108,20,24" SizeChanged="GamesGrid_SizeChanged"
+                  IsItemClickEnabled="False"
+                  SelectionMode="Single" SelectionChanged="GamesGrid_SelectionChanged"
+                  KeyDown="GamesGrid_KeyDown" PreviewKeyDown="GamesGrid_PreviewKeyDown"
+                  ContainerContentChanging="GamesGrid_ContainerContentChanging" Loaded="GamesGrid_Loaded"
+                  ItemContainerStyle="{StaticResource TileItemStyle}">
+            <GridView.Header>
+                <StackPanel>
+                    <!-- Jump back in: the most likely next action gets the most room. -->
+                    <Grid x:Name="Hero" Height="236" Margin="12,0,12,32" CornerRadius="16" Visibility="Collapsed"
+                          SizeChanged="Hero_SizeChanged">
+                        <!-- The art never grows past its normal size (MaxWidth set in code), so a wider window
+                             shows more banner, not a bigger, more cropped picture. It sits on the right and its
+                             left edge dissolves into the banner's own dark fill once there is room beside it. -->
+                        <Grid x:Name="HeroArt" HorizontalAlignment="Right">
+                            <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Opacity="0" ImageOpened="HeroArt_ImageOpened" />
+                            <Rectangle x:Name="HeroArtFade" Opacity="0" IsHitTestVisible="False">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                        <GradientStop Offset="0" Color="#FF2A2A2A" />
+                                        <GradientStop Offset="0.08" Color="#DE2A2A2A" />
+                                        <GradientStop Offset="0.16" Color="#A82A2A2A" />
+                                        <GradientStop Offset="0.24" Color="#6B2A2A2A" />
+                                        <GradientStop Offset="0.32" Color="#332A2A2A" />
+                                        <GradientStop Offset="0.4" Color="#0E2A2A2A" />
+                                        <GradientStop Offset="0.48" Color="#002A2A2A" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                        </Grid>
+                        <!-- Eased scrims (extra stops along a curve) so there is no visible gradient edge. -->
+                        <Rectangle>
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                    <GradientStop Offset="0" Color="#D9000000" />
+                                    <GradientStop Offset="0.15" Color="#CC000000" />
+                                    <GradientStop Offset="0.3" Color="#A6000000" />
+                                    <GradientStop Offset="0.45" Color="#6B000000" />
+                                    <GradientStop Offset="0.6" Color="#2E000000" />
+                                    <GradientStop Offset="0.75" Color="#00000000" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
+                        <Rectangle>
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                    <GradientStop Offset="0.45" Color="#00000000" />
+                                    <GradientStop Offset="0.7" Color="#26000000" />
+                                    <GradientStop Offset="1" Color="#73000000" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
+                        <Border BorderThickness="1" CornerRadius="16" BorderBrush="{ThemeResource Hairline}" />
+
+                        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" MaxWidth="560" Margin="36,0,36,32">
+                            <Grid>
+                                <Image x:Name="HeroLogo" MaxHeight="92" MaxWidth="340" Stretch="Uniform"
+                                       HorizontalAlignment="Left" VerticalAlignment="Bottom" Opacity="0"
+                                       ImageOpened="HeroArt_ImageOpened" ImageFailed="HeroLogo_ImageFailed" />
+                                <!-- Stands in for the game's logo, so it is set like one: condensed capitals. -->
+                                <TextBlock x:Name="HeroTitle" FontFamily="{StaticResource DisplayFont}" FontSize="52" IsTextScaleFactorEnabled="False"
+                                           FontWeight="SemiBold" FontStretch="Condensed" LineHeight="48"
+                                           LineStackingStrategy="BlockLineHeight"
+                                           Foreground="White" TextWrapping="Wrap" MaxLines="2" />
+                            </Grid>
+                            <!-- When, then which launcher: told apart by role (Body, then Label), not by a "·". -->
+                            <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,22,0,0">
+                                <Button x:Name="HeroPlay" Style="{StaticResource AccentButtonStyle}" Padding="20,8,24,9"
+                                        CornerRadius="8" Click="HeroPlay_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <FontIcon Glyph="&#xF5B0;" FontSize="13" />
+                                        <TextBlock Text="Play" Style="{StaticResource NameText}" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock x:Name="HeroMeta" VerticalAlignment="Center" Foreground="White" Opacity="0.85" />
+                                <TextBlock x:Name="HeroSource" VerticalAlignment="Center" Style="{StaticResource LabelText}"
+                                           Foreground="White" Opacity="0.7" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Section heading: what this grid is, and how many. -->
+                    <Grid Margin="12,0,12,6" MinHeight="32">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+                            <!-- Title and count at one size, told apart by weight and tone: the count reads as part
+                                 of the heading, not a badge. Tabular figures so it does not jitter while you type. -->
+                            <TextBlock x:Name="SectionTitle" Style="{StaticResource HeadingText}"
+                                       AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="SectionCount" Style="{StaticResource HeadingText}"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </GridView.Header>
+
+            <GridView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsWrapGrid Orientation="Horizontal" Loaded="TilePanel_Loaded" />
+                </ItemsPanelTemplate>
+            </GridView.ItemsPanel>
+
+            <GridView.ItemTemplate>
+                <DataTemplate x:DataType="models:Game">
+                    <!-- No fixed size: tiles stretch so the columns fill the window edge to edge (FitTiles). -->
+                    <!-- No tooltip: the name under the cover wraps to two lines instead of being cut off. -->
+                    <!-- The menu is shared by every tile (TileMenu): items show or hide per game as it opens. -->
+                    <Grid RowSpacing="10" DoubleTapped="Tile_DoubleTapped" ContextFlyout="{StaticResource TileMenu}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <!-- Two lines of name and the label: 56 at normal text size, scaled with it in code. -->
+                            <RowDefinition Height="56" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Art bindings are OneWay: art found or made in the background swaps in place (Game.ArtChanged).
+                             The frame stays flat: it takes the mouse and holds the perspective, while the cover
+                             inside tilts toward the pointer (MainWindow.Effects.cs). -->
+                        <Grid Background="Transparent" Loaded="CoverFrame_Loaded">
+                        <Grid CornerRadius="8" Background="{x:Bind TileBrush, Mode=OneWay}">
+                            <Image Source="{x:Bind Cover, Mode=OneWay}" x:Phase="1" Stretch="UniformToFill"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <!-- Only wide art (e.g. a non-Steam game with custom art): dim the crop, put the logo on it. -->
+                            <Rectangle Visibility="{x:Bind TileDimVisibility, Mode=OneWay}" Fill="#66000000" IsHitTestVisible="False" />
+                            <Image Source="{x:Bind TileLogo, Mode=OneWay}" x:Phase="1" Stretch="Uniform" MaxWidth="128" MaxHeight="88"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,0,12,24" />
+                            <!-- No cover and no logo: the name, set like box art in condensed capitals. Made only on
+                                 the tiles that print it (x:Load), not on every tile. -->
+                            <TextBlock x:Name="NameOnTile" x:Load="{x:Bind ShowsNameOnTile, Mode=OneWay}" Text="{x:Bind CoverTitle}"
+                                       Margin="14,16,14,0" VerticalAlignment="Top"
+                                       FontFamily="{StaticResource DisplayFont}" FontSize="28" FontWeight="Bold" IsTextScaleFactorEnabled="False"
+                                       FontStretch="Condensed" LineHeight="27" LineStackingStrategy="BlockLineHeight"
+                                       Foreground="White"
+                                       TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis" />
+                            <!-- Soft light under the mouse, like glare on a box cover. Its brush is made on first
+                                 hover (MainWindow.Effects.cs), so tiles cost nothing until then. Below the Play button, never over it. -->
+                            <Rectangle Tag="spotlight" IsHitTestVisible="False" />
+                            <!-- Hairline in translucent white, so dark covers keep an edge on the dark window. -->
+                            <Border BorderThickness="1" CornerRadius="8" BorderBrush="{ThemeResource Hairline}" />
+                            <!-- A hidden game shown by "Show hidden games": veiled, under the Play button. -->
+                            <Rectangle Tag="veil" Fill="#A6101114" Visibility="Collapsed" IsHitTestVisible="False" />
+                            <!-- Clicking a cover only selects it; this button is what starts the game.
+                                 Appears instantly: selection is often moved by the keyboard. Only the picked tile
+                                 has one: it and its fade are made when the tile is picked (x:Load), not on every tile. -->
+                            <!-- Eased dark fade under the button, so it reads on any cover (even a blue one). -->
+                            <Rectangle x:Name="TilePlayShade" x:Load="{x:Bind IsSelected, Mode=OneWay}" Height="96"
+                                       VerticalAlignment="Bottom" IsHitTestVisible="False">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                        <GradientStop Offset="0" Color="#00000000" />
+                                        <GradientStop Offset="0.3" Color="#33000000" />
+                                        <GradientStop Offset="0.6" Color="#80000000" />
+                                        <GradientStop Offset="1" Color="#B3000000" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Button x:Name="TilePlay" x:Load="{x:Bind IsSelected, Mode=OneWay}" Tag="{x:Bind}"
+                                    Click="Play_Click" Loaded="TilePlay_Loaded"
+                                    AutomationProperties.Name="{x:Bind PlayLabel}"
+                                    Style="{StaticResource AccentButtonStyle}" CornerRadius="6"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="10" MinHeight="38">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xF5B0;" FontSize="12" />
+                                    <TextBlock Text="Play" Style="{StaticResource NameText}" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        </Grid>
+                        <!-- Name (up to two lines, never "…"), then the launcher as a Label. The label is set per
+                             tile (GamesGrid_ContainerContentChanging): HIDDEN for a hidden game, nothing while the
+                             grid shows one launcher (it would say the same on every tile). Bahnschrift's own line
+                             height at 15 is 18, so no fixed LineHeight: it grows with Windows' text size. -->
+                        <StackPanel Grid.Row="1" Padding="2,0" Spacing="4">
+                            <TextBlock Text="{x:Bind Name}" Style="{StaticResource NameText}" TextWrapping="Wrap" MaxLines="2" />
+                            <TextBlock Style="{StaticResource LabelText}" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </GridView.ItemTemplate>
+        </GridView>
+
+        <!-- Scroll edge: a soft shadow under the top bar, there only once games are passing under it (it comes in
+             with the first 32px of scrolling: UpdateScrollEdge, FadeScrollEdge), so the bar reads as floating. -->
+        <Rectangle x:Name="ScrollEdge" Grid.Row="2" Canvas.ZIndex="1" VerticalAlignment="Top" Height="16" Opacity="0"
+                   IsHitTestVisible="False" />
+
+        <!-- Empty states -->
+        <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    MaxWidth="360" Spacing="6" Visibility="Collapsed">
+            <FontIcon x:Name="EmptyIcon" FontSize="28" Margin="0,0,0,10"
+                      Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock x:Name="EmptyTitle" Style="{StaticResource HeadingText}" TextAlignment="Center" />
+            <TextBlock x:Name="EmptyBody" Style="{StaticResource BodyText}" TextAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Button x:Name="EmptyRescan" Content="Rescan" Margin="0,14,0,0" HorizontalAlignment="Center"
+                    Click="RescanButton_Click" />
+            <!-- No results under one launcher, but some under All: offer the way out instead of a dead end. -->
+            <Button x:Name="EmptyShowAll" Margin="0,14,0,0" HorizontalAlignment="Center"
+                    Click="EmptyShowAll_Click" Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- Toast. Errors and warnings stay until closed; the rest leave on their own, but never while the
+             mouse is over them or focus is inside (ShowToast). Undo appears when there is something to undo. -->
+        <Border x:Name="Toast" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,28"
+                MaxWidth="560" Padding="16,12,10,12" CornerRadius="10" BorderThickness="1"
+                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}"
+                BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                PointerEntered="Toast_PointerEntered" PointerExited="Toast_PointerExited" PointerCanceled="Toast_PointerExited"
+                GotFocus="Toast_FocusChanged" LostFocus="Toast_FocusChanged">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon x:Name="ToastIcon" FontSize="16" VerticalAlignment="Top" Margin="0,3,0,0" />
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" Margin="0,1,0,1">
+                    <TextBlock x:Name="ToastTitle" Style="{StaticResource NameText}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ToastMessage" Style="{StaticResource BodyText}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Button x:Name="ToastAction" Grid.Column="2" Content="Undo" MinHeight="32" Padding="14,0"
+                        VerticalAlignment="Center" Visibility="Collapsed" Click="ToastAction_Click"
+                        ToolTipService.ToolTip="Undo (Ctrl+Z)" />
+                <Button x:Name="ToastClose" Grid.Column="3" Style="{StaticResource SubtleButtonStyle}"
+                        MinWidth="32" MinHeight="32" Padding="0" VerticalAlignment="Center" Margin="-6,0,0,0"
+                        Click="ToastClose_Click" ToolTipService.ToolTip="Close" AutomationProperties.Name="Close message">
+                    <FontIcon Glyph="&#xE711;" FontSize="11" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Asked before removing a game you added. Declared here rather than built in code so it gets
+             the modern dialog style: looking that style up from code fails under Native AOT. -->
+        <ContentDialog x:Name="RemoveDialog" Style="{StaticResource DefaultContentDialogStyle}"
+                       PrimaryButtonText="Remove" CloseButtonText="Cancel" DefaultButton="Close"
+                       Content="Only the launcher forgets it, nothing on your PC is deleted">
+            <ContentDialog.Title>
+                <TextBlock x:Name="RemoveDialogTitle" Style="{StaticResource HeadingText}" />
+            </ContentDialog.Title>
+        </ContentDialog>
+    </Grid>
+</Window>

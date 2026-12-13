@@ -1,0 +1,59 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <!-- Newer CsWinRT projection than the one the .NET SDK picks by default -->
+    <WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
+    <RootNamespace>GameLauncher</RootNamespace>
+    <!-- The app is Salad Launcher; the code keeps its GameLauncher names, and so does the data folder
+         (%LOCALAPPDATA%\GameLauncher), so libraries from before the rename carry over. -->
+    <AssemblyName>SaladLauncher</AssemblyName>
+    <Product>Salad Launcher</Product>
+    <Description>A fast launcher for every game on your PC</Description>
+    <Authors>OrianAkash</Authors>
+    <Copyright>Copyright (c) 2026 Akash (Kaung Thant Win)</Copyright>
+    <RepositoryUrl>https://github.com/OrianAkash/SaladLauncher</RepositoryUrl>
+    <!-- Release builds get their version from the git tag (.github/workflows/release.yml) -->
+    <Version>1.0.0</Version>
+    <ApplicationIcon>Assets\SaladLauncher.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+
+    <!-- WinUI 3, unpackaged, no Windows App SDK runtime install needed -->
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- Puts the compiled XAML (.pri/.xbf) into the publish folder -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+
+    <!-- Speed: Native AOT on publish (no JIT at startup) -->
+    <PublishAot>true</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TieredPGO>true</TieredPGO>
+    <!-- Native calls for Turbo (Services/Native.cs) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Program.cs has its own Main: the Turbo services helper runs without starting the window -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Pick a RID from the VS platform so F5 / dotnet build both work -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == ''">
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' != 'ARM64'">win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+</Project>
