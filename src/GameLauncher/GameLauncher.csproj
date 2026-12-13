@@ -11,12 +11,16 @@
          (%LOCALAPPDATA%\GameLauncher), so libraries from before the rename carry over. -->
     <AssemblyName>SaladLauncher</AssemblyName>
     <Product>Salad Launcher</Product>
+    <!-- The file description Windows shows (Task Manager, file properties, signing) -->
+    <AssemblyTitle>Salad Launcher</AssemblyTitle>
     <Description>A fast launcher for every game on your PC</Description>
     <Authors>OrianAkash</Authors>
     <Copyright>Copyright (c) 2026 Akash (Kaung Thant Win)</Copyright>
     <RepositoryUrl>https://github.com/OrianAkash/SaladLauncher</RepositoryUrl>
     <!-- Release builds get their version from the git tag (.github/workflows/release.yml) -->
     <Version>1.0.0</Version>
+    <!-- Keep the product version a plain 1.2.0 (no +commit), the same on every signed file -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\SaladLauncher.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>

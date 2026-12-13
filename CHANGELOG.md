@@ -4,6 +4,14 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- A privacy policy, and a code signing policy for signed releases.
+
+### Changed
+
+- The app file now shows "Salad Launcher" as its description in Task Manager and file properties.
+
 ## [1.0.0] - 2026-12-13
 
 The first public release.

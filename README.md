@@ -21,9 +21,9 @@
 1. Download **SaladLauncher-win-Setup.exe** from the [latest release](https://github.com/OrianAkash/SaladLauncher/releases/latest).
 2. Run it. It installs for your Windows account only (no admin rights needed), adds Start menu and desktop shortcuts, and opens the launcher.
 
-The installer isn't code signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**.
+The installer isn't code signed yet, so Windows SmartScreen may say it "protected your PC". Choose **More info**, then **Run anyway**. Signing is being set up: see the [code signing policy](#code-signing-policy).
 
-Needs Windows 10 (version 2004 or later) or Windows 11, 64 bit.
+Needs Windows 10 (version 2004 or later) or Windows 11, 64 bit. The launcher only goes online for game pictures from Steam and for its own updates: see the [privacy policy](PRIVACY.md).
 
 ### Updates
 
@@ -107,10 +107,23 @@ Releases are built by GitHub Actions ([release.yml](.github/workflows/release.ym
 
 Versions follow [semantic versioning](https://semver.org). To try updates without GitHub, pack releases into a folder with `vpk pack` and start an installed copy with the environment variable `GAMELAUNCHER_UPDATE_SOURCE` set to that folder.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [OrianAkash](https://github.com/OrianAkash)
+- Approvers: [OrianAkash](https://github.com/OrianAkash)
+
+Every release is built from the source in this repository by GitHub Actions on GitHub's own runners ([release.yml](.github/workflows/release.yml)), and each release is approved by hand before it is signed. Only Salad Launcher's own files are signed with this certificate. Pull requests from anyone outside the team are reviewed before they are merged.
+
+Privacy: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, except the two requests the [privacy policy](PRIVACY.md) describes (game pictures from Steam's store and update checks on GitHub).
+
+Releases up to 1.0.0 are not signed yet.
+
 ## Contributing
 
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out, and [docs/DESIGN.md](docs/DESIGN.md) for the design rules the UI keeps to.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Salad Launcher is built on the Windows App SDK and .NET (both MIT, by Microsoft) and [Velopack](https://github.com/velopack/velopack) (MIT) for installing and updating.

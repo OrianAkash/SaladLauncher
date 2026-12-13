@@ -1,0 +1,27 @@
+# Privacy policy
+
+Salad Launcher has no accounts, no telemetry, no analytics and no ads. It never sends your game library, your files or anything about your PC to its author or to anyone else. Everything it knows about your games stays on your PC, in `%LOCALAPPDATA%\GameLauncher`.
+
+It connects to the internet for exactly two things.
+
+## Pictures for games that have none (Steam store)
+
+When a game was found without a cover, banner or logo, the launcher looks it up on Steam's public store and downloads its pictures:
+
+- It sends the game's Steam app id, or its name, to `store.steampowered.com` and `api.steampowered.com`.
+- It downloads the pictures from Steam's image servers (`*.steamstatic.com`).
+- While you type a name in the **Add game** window, what you type is sent to `store.steampowered.com` to suggest matching Steam games.
+
+No Steam account is used and nothing else is sent. Steam's own privacy policy covers these requests: <https://store.steampowered.com/privacy_agreement/>.
+
+## Updates (GitHub)
+
+The installed launcher asks GitHub whether a newer version of Salad Launcher has been released, a few seconds after it starts and every few hours while it is open, and downloads the update if there is one. These requests go to `api.github.com`, `github.com` and GitHub's download servers, and carry nothing but what any web request does (your IP address and the name of the updater). GitHub's privacy statement covers them: <https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement>.
+
+A copy run from a build folder (not installed) never checks for updates.
+
+## Everything else stays on your PC
+
+Starting a game hands it to the game's own launcher (Steam, Epic, Xbox and so on) on your PC. Logs (`launcher.log`, `crash.log`, `turbo.log`) are written to `%LOCALAPPDATA%\GameLauncher` and are never uploaded. Uninstalling removes the program; delete that folder to remove your library and settings too.
+
+Questions: open an issue at <https://github.com/OrianAkash/SaladLauncher/issues>.
