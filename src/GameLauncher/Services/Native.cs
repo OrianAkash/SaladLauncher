@@ -1,0 +1,243 @@
+using System.Runtime.InteropServices;
+
+namespace GameLauncher.Services;
+
+/// <summary>The few Windows calls Turbo needs: process paths, windows, power plans and services. Plus the taskbar id
+/// for the installed launcher (Updater).</summary>
+internal static unsafe partial class Native
+{
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW")]
+    private static partial nint GetModuleHandle(nint name);
+
+    [LibraryImport("user32.dll", EntryPoint = "LoadImageW")]
+    private static partial nint LoadImage(nint instance, nint name, uint type, int width, int height, uint flags);
+
+    /// <summary>The exe's own icon (the compiler stores ApplicationIcon as resource 32512), shared, so never freed.</summary>
+    internal static nint AppIcon() => LoadImage(GetModuleHandle(0), 32512, 1 /* IMAGE_ICON */, 0, 0, 0x8040 /* LR_SHARED | LR_DEFAULTSIZE */);
+
+    // ---------- Processes ----------
+
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint handle);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryFullProcessImageName(nint process, uint flags, char* name, ref uint size);
+
+    /// <summary>The program file a process runs, or null (gone, or a protected system process).</summary>
+    public static string? ProcessPath(int pid)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (handle == 0) return null;
+        try
+        {
+            var buffer = stackalloc char[1024];
+            uint size = 1024;
+            return QueryFullProcessImageName(handle, 0, buffer, ref size) ? new string(buffer, 0, (int)size) : null;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "K32EnumProcesses", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumProcesses(int* ids, uint bytes, out uint bytesReturned);
+
+    /// <summary>Every process with its program file, where Windows tells us. Process ids only, from one call:
+    /// Turbo asks every two seconds while a game runs, and the full process list (every thread of every
+    /// process) would cost far more than the answer.</summary>
+    public static List<(int Pid, string Path)> ProcessPaths()
+    {
+        var ids = new int[1024];
+        uint bytes;
+        while (true)
+        {
+            fixed (int* p = ids)
+                if (!EnumProcesses(p, (uint)(ids.Length * sizeof(int)), out bytes)) return [];
+            if (bytes < ids.Length * sizeof(int)) break; // all of them fit
+            ids = new int[ids.Length * 2];
+        }
+        var count = (int)(bytes / sizeof(int));
+        var list = new List<(int, string)>(count);
+        for (var i = 0; i < count; i++)
+            if (ids[i] > 4 && ProcessPath(ids[i]) is { } path) list.Add((ids[i], path));
+        return list;
+    }
+
+    // ---------- Windows (the ones in Alt+Tab) ----------
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumWindows(delegate* unmanaged<nint, nint, int> callback, nint param);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindow(nint window, uint command);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out int pid);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(nint window, int index);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint window, uint attribute, out int value, uint size);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(nint window, uint message, nint wParam, nint lParam);
+
+    private const uint GwOwner = 4, DwmCloaked = 14, WmClose = 0x0010;
+    private const int GwlExStyle = -20;
+    private const long WsExToolWindow = 0x80;
+
+    [ThreadStatic] private static List<(nint, int)>? _found;
+
+    /// <summary>Top level windows a person would see in Alt+Tab, with the process that owns each.</summary>
+    public static List<(nint Window, int Pid)> AppWindows()
+    {
+        _found = [];
+        EnumWindows(&OnWindow, 0);
+        var found = _found;
+        _found = null;
+        return found;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnWindow(nint window, nint param)
+    {
+        if (!IsWindowVisible(window) || GetWindow(window, GwOwner) != 0 || GetWindowTextLengthW(window) == 0) return 1;
+        if ((GetWindowLongPtrW(window, GwlExStyle) & WsExToolWindow) != 0) return 1;
+        if (DwmGetWindowAttribute(window, DwmCloaked, out var cloaked, 4) == 0 && cloaked != 0) return 1; // hidden Store app frames
+        GetWindowThreadProcessId(window, out var pid);
+        _found?.Add((window, pid));
+        return 1;
+    }
+
+    /// <summary>Asks a window to close, exactly like clicking its X: the app can still ask to save.</summary>
+    public static void AskToClose(nint window) => PostMessage(window, WmClose, 0, 0);
+
+    // ---------- Power plans ----------
+
+    [LibraryImport("powrprof.dll")]
+    private static partial uint PowerGetActiveScheme(nint root, out Guid* scheme);
+
+    [LibraryImport("powrprof.dll")]
+    private static partial uint PowerSetActiveScheme(nint root, Guid* scheme);
+
+    [LibraryImport("powrprof.dll")]
+    private static partial uint PowerEnumerate(nint root, nint scheme, nint subGroup, uint accessFlags, uint index, Guid* buffer, ref uint size);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint LocalFree(nint memory);
+
+    public static Guid? ActivePowerPlan()
+    {
+        if (PowerGetActiveScheme(0, out var scheme) != 0 || scheme == null) return null;
+        var guid = *scheme;
+        LocalFree((nint)scheme);
+        return guid;
+    }
+
+    public static bool SetPowerPlan(Guid plan) => PowerSetActiveScheme(0, &plan) == 0;
+
+    public static List<Guid> PowerPlans()
+    {
+        const uint AccessScheme = 16;
+        var plans = new List<Guid>();
+        for (uint i = 0; i < 64; i++)
+        {
+            Guid g;
+            uint size = (uint)sizeof(Guid);
+            if (PowerEnumerate(0, 0, 0, AccessScheme, i, &g, ref size) != 0) break;
+            plans.Add(g);
+        }
+        return plans;
+    }
+
+    // ---------- Services ----------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatus
+    {
+        public uint ServiceType, CurrentState, ControlsAccepted, Win32ExitCode, ServiceSpecificExitCode, CheckPoint, WaitHint;
+    }
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint OpenSCManager(string? machine, string? database, uint access);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenServiceW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint OpenService(nint manager, string name, uint access);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryServiceStatus(nint service, out ServiceStatus status);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ControlService(nint service, uint control, out ServiceStatus status);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "StartServiceW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool StartService(nint service, uint argCount, nint args);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseServiceHandle(nint handle);
+
+    private const uint ScManagerConnect = 1, ServiceQueryStatus = 4, ServiceStart = 0x10, ServiceStop = 0x20;
+    private const uint StateStopped = 1, StateRunning = 4, ControlStop = 1;
+
+    /// <summary>Whether a service is running. Anyone may ask; no admin rights needed.</summary>
+    public static bool IsServiceRunning(string name) => WithService(name, ServiceQueryStatus,
+        s => QueryServiceStatus(s, out var st) && st.CurrentState == StateRunning);
+
+    /// <summary>Stops a running service and waits for it (admin only). False if it didn't stop.</summary>
+    public static bool StopService(string name) => WithService(name, ServiceQueryStatus | ServiceStop, s =>
+    {
+        if (!ControlService(s, ControlStop, out _)) return false; // e.g. another running service needs it
+        return WaitFor(s, StateStopped);
+    });
+
+    /// <summary>Starts a service again (admin only).</summary>
+    public static bool StartServiceAgain(string name) => WithService(name, ServiceQueryStatus | ServiceStart, s =>
+        (StartService(s, 0, 0) || (QueryServiceStatus(s, out var st) && st.CurrentState == StateRunning)) && WaitFor(s, StateRunning));
+
+    private static bool WaitFor(nint service, uint state)
+    {
+        for (var i = 0; i < 60; i++) // up to 15 s
+        {
+            if (QueryServiceStatus(service, out var st) && st.CurrentState == state) return true;
+            Thread.Sleep(250);
+        }
+        return false;
+    }
+
+    private static bool WithService(string name, uint access, Func<nint, bool> action)
+    {
+        var manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager == 0) return false;
+        try
+        {
+            var service = OpenService(manager, name, access);
+            if (service == 0) return false;
+            try { return action(service); }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
+    }
+}

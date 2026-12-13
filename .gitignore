@@ -1,0 +1,27 @@
+# Build output
+bin/
+obj/
+publish/
+artifacts/
+Releases/
+*.nupkg
+
+# Visual Studio and Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.userprefs
+*.rsuser
+launchSettings.local.json
+
+# Local tools and logs
+*.log
+TestResults/
+.DS_Store
+Thumbs.db
+
+# Secrets never belong here
+.env
+*.pfx
+*.snk

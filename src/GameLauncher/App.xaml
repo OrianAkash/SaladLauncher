@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="GameLauncher.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Type: one family for everything, Bahnschrift, the DIN-style face built into Windows (no download,
+                 no load time). Roles are told apart by width, weight and case instead of by more fonts:
+                   Display  condensed capitals, only for a game's name standing in for its logo (set in place)
+                   Heading  28 SemiBold SemiCondensed: section titles, dialog titles, empty states
+                   Name     15 SemiBold SemiCondensed: game names under covers, toast titles, Play
+                   Body     14 Regular: everything you read or click (buttons, search, menus come from
+                            ContentControlThemeFontFamily below)
+                   Label    12 SemiBold capitals, tracked: launcher names, keys, field names
+                 Text written by the launcher has no dots or dashes: no "·" separators, no "…", no sentence
+                 periods. Spacing and the Label role separate things instead. -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">Bahnschrift</FontFamily>
+            <FontFamily x:Key="DisplayFont">Bahnschrift</FontFamily>
+
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Bahnschrift" />
+                <Setter Property="FontSize" Value="14" />
+            </Style>
+            <Style x:Key="HeadingText" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Bahnschrift" />
+                <Setter Property="FontSize" Value="28" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontStretch" Value="SemiCondensed" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="NameText" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Bahnschrift" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontStretch" Value="SemiCondensed" />
+            </Style>
+            <Style x:Key="BodyText" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Bahnschrift" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="LabelText" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Bahnschrift" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="CharacterSpacing" Value="80" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

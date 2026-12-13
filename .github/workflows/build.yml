@@ -1,0 +1,40 @@
+name: Build
+
+# Every push to main and every pull request: the same Native AOT build a release makes, so a change that only
+# breaks under AOT is caught before it is tagged.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish (Native AOT, win-x64)
+        shell: pwsh
+        run: |
+          # The AOT linker step looks for vswhere.exe on PATH
+          $env:PATH += ";${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          dotnet publish src/GameLauncher/GameLauncher.csproj -c Release -r win-x64 -p:Platform=x64 -o publish/win-x64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SaladLauncher-win-x64
+          path: publish/win-x64
+          retention-days: 7

@@ -1,0 +1,25 @@
+# Contributing
+
+Thanks for helping. Bug reports and pull requests are both welcome.
+
+## Reporting a bug
+
+Open an [issue](https://github.com/OrianAkash/SaladLauncher/issues/new/choose) and say what you did, what you expected and what happened. `%LOCALAPPDATA%\GameLauncher\launcher.log` (and `crash.log`, if there is one) usually show what went wrong: attach them, after checking they hold nothing you'd rather keep private (they list your games and their folders).
+
+## Making a change
+
+1. Fork the repo and make a branch from `main`.
+2. Build and try your change in the Native AOT build (see [Building](README.md#building)): some things only break under AOT, and the Build workflow checks every pull request with it.
+3. Keep to the [design rules](docs/DESIGN.md), and add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
+4. Open a pull request that says what changed and why.
+
+## Notes for changing the code
+
+- Stack: C# / .NET 10, WinUI 3 (Windows App SDK 1.8, unpackaged, self-contained), Native AOT on publish.
+- Each launcher is one `IGameScanner` in `src/GameLauncher/Scanners`. Add a class and list it in `GameLibrary.Scanners`.
+- Anything handed to XAML must be AOT friendly: use `x:Bind` (not `{Binding}`) and keep the grid's source as `GameCollection`. A plain `List<Game>` or `ObservableCollection<Game>` crashes under Native AOT.
+- Keep tiles light: searching, filtering and scrolling cost mostly the grid making and filling tiles. The right-click menu is one shared `TileMenu` that reads the game from the tile it opened on, and the Play button, its shade and the printed name are made with `x:Load` only on the tiles that show them. Don't put a menu per tile or always-made hidden parts back into the tile template.
+- Searching hands the grid a whole new `GameCollection` on purpose: changing the list in place would bring the grid's add and remove animations.
+- Turbo's watch (every 2 s) lists processes with `K32EnumProcesses` and reads each path, instead of `Process.GetProcesses`: the same list for far less memory churn.
+- Updates are `Services/Updater.cs` (Velopack, GitHub Releases) and `MainWindow.Update.cs` (the Update button, toast and menu item). Nothing about updates may run before the first frame: `Program.Main` only handles the installer's own start arguments and sets the taskbar id; the rest runs on the thread pool ten seconds later.
+- The app is called Salad Launcher and its exe is `SaladLauncher.exe`, but the code, project and data folder (`%LOCALAPPDATA%\GameLauncher`) keep the GameLauncher name, so libraries from before the rename carry over. Never use `GameLauncher` as the Velopack package id: its install folder would land on top of the data folder.

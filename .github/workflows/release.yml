@@ -1,0 +1,126 @@
+name: Release
+
+# Push a version tag (git tag v1.2.0 && git push origin v1.2.0) and this builds Salad Launcher, packs it with
+# Velopack and publishes a GitHub release with the installer. Installed launchers find the new release by
+# themselves and offer to update (src/GameLauncher/Services/Updater.cs).
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Velopack package id: also the install folder (%LOCALAPPDATA%\SaladLauncher) and the taskbar id in
+  # Updater.cs ("velopack." + this). Changing it would make existing installs stop updating.
+  PACK_ID: SaladLauncher
+
+jobs:
+  # A tag pushed again or moved to another commit must not touch a release that is already out: installed
+  # launchers have downloaded its packages, so they stay exactly as they are.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.lookup.outputs.released }}
+    steps:
+      - name: Is this version released already?
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$GITHUB_REF_NAME is already released, so there is nothing to build"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.released == 'false'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Read the version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag ${{ github.ref_name }} is not vX.Y.Z" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish (Native AOT, win-x64)
+        shell: pwsh
+        run: |
+          $env:PATH += ";${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          dotnet publish src/GameLauncher/GameLauncher.csproj -c Release -r win-x64 -p:Platform=x64 `
+            -p:Version=${{ steps.version.outputs.value }} -o publish/win-x64
+
+      - name: Install vpk (same version as the Velopack package the app uses)
+        shell: pwsh
+        run: |
+          $csproj = [xml](Get-Content src/GameLauncher/GameLauncher.csproj)
+          $velopack = $csproj.Project.ItemGroup.PackageReference | Where-Object Include -eq 'Velopack' | Select-Object -First 1
+          dotnet tool install -g vpk --version $velopack.Version
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          # The lines under "## [X.Y.Z]" up to the next "## [" heading (or the link list at the end)
+          $version = '${{ steps.version.outputs.value }}'
+          $notes = [System.Collections.Generic.List[string]]::new()
+          $inside = $false
+          foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line -match '^\[[^\]]+\]:\s') { break } # the link list at the end
+            if ($line -match '^## \[') {
+              if ($inside) { break }
+              $inside = $line -match "^## \[$([regex]::Escape($version))\]"
+              continue
+            }
+            if ($inside) { $notes.Add($line) }
+          }
+          if ($notes.Count -eq 0) { "::warning::CHANGELOG.md has no section for $version" }
+          $notes.AddRange([string[]]@('', '### Install', '',
+            "Download **$env:PACK_ID-win-Setup.exe** below and run it. Already installed? The launcher shows an Update button by itself."))
+          $notes | Set-Content release-notes.md -Encoding utf8
+
+      - name: Fetch the previous release (Velopack makes a small delta update from it)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            vpk download github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            "No earlier release: this one ships without a delta"
+          }
+          exit 0
+
+      - name: Pack with Velopack
+        shell: pwsh
+        run: |
+          vpk pack --packId $env:PACK_ID --packVersion ${{ steps.version.outputs.value }} --runtime win-x64 `
+            --packDir publish/win-x64 --mainExe SaladLauncher.exe `
+            --packTitle "Salad Launcher" --packAuthors OrianAkash `
+            --icon src/GameLauncher/Assets/SaladLauncher.ico --releaseNotes release-notes.md
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vpk upload github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN `
+            --publish --releaseName "Salad Launcher ${{ steps.version.outputs.value }}" --tag ${{ github.ref_name }}
