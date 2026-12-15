@@ -93,7 +93,7 @@ jobs:
           if ($notes.Count -eq 0) { "::warning::CHANGELOG.md has no section for $version" }
           $notes.AddRange([string[]]@('', '### Install', '',
             "Download **$env:PACK_ID-win-Setup.exe** below and run it. Already installed? The launcher shows an Update button by itself.",
-            '', "[Code signing policy](https://github.com/$env:GITHUB_REPOSITORY#code-signing-policy) · [Privacy policy](https://github.com/$env:GITHUB_REPOSITORY/blob/main/PRIVACY.md)"))
+            '', "[Privacy policy](https://github.com/$env:GITHUB_REPOSITORY/blob/main/PRIVACY.md)"))
           $notes | Set-Content release-notes.md -Encoding utf8
 
       - name: Fetch the previous release (Velopack makes a small delta update from it)

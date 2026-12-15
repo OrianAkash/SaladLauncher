@@ -4,10 +4,12 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
 ### Added
 
 - FPS counter: shows how many frames per second a game you start here draws, in the corner you pick, over games in a window or borderless window. Off by default; turn it on in the gear menu under FPS counter. Nothing is injected into the game.
-- A privacy policy, and a code signing policy for signed releases.
+- A privacy policy that lists the only two things the launcher does online.
 
 ### Changed
 
@@ -27,5 +29,6 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OrianAkash/SaladLauncher/releases/tag/v1.0.0
