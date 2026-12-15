@@ -22,6 +22,6 @@ A copy run from a build folder (not installed) never checks for updates.
 
 ## Everything else stays on your PC
 
-Starting a game hands it to the game's own launcher (Steam, Epic, Xbox and so on) on your PC. Logs (`launcher.log`, `crash.log`, `turbo.log`) are written to `%LOCALAPPDATA%\GameLauncher` and are never uploaded. Uninstalling removes the program; delete that folder to remove your library and settings too.
+Starting a game hands it to the game's own launcher (Steam, Epic, Xbox and so on) on your PC. The FPS counter, when you turn it on, learns when the game draws a frame from Windows' own event tracing on your PC; it only counts them, keeps none of it and sends nothing. Logs (`launcher.log`, `crash.log`, `turbo.log`) are written to `%LOCALAPPDATA%\GameLauncher` and are never uploaded. Uninstalling removes the program; delete that folder to remove your library and settings too.
 
 Questions: open an issue at <https://github.com/OrianAkash/SaladLauncher/issues>.

@@ -520,6 +520,7 @@
                             <!-- Like "Show hidden files": hidden games join the grid, veiled and marked HIDDEN. -->
                             <ToggleMenuFlyoutItem x:Name="ShowHiddenToggle" Text="Show hidden games" Click="ShowHidden_Click" />
                             <MenuFlyoutItem Text="Turbo settings" Click="TurboSettings_Click" />
+                            <MenuFlyoutItem Text="FPS counter" Click="FrameRateSettings_Click" />
                             <!-- "Restart to update" once a new version is in; gone in a copy that isn't installed. -->
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="Check for updates" Click="UpdateMenuItem_Click" />
                         </MenuFlyout>

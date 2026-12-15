@@ -6,6 +6,7 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ### Added
 
+- FPS counter: shows how many frames per second a game you start here draws, in the corner you pick, over games in a window or borderless window. Off by default; turn it on in the gear menu under FPS counter. Nothing is injected into the game.
 - A privacy policy, and a code signing policy for signed releases.
 
 ### Changed

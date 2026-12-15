@@ -220,7 +220,7 @@ public sealed partial class MainWindow
         _turboFlash!.StartAnimation(flash);
     }
 
-    private static FrameworkElement? FindNamed(DependencyObject parent, string name)
+    internal static FrameworkElement? FindNamed(DependencyObject parent, string name)
     {
         for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
         {
@@ -249,6 +249,16 @@ public sealed partial class MainWindow
     }
 
     private async void TurboSettings_Click(object sender, RoutedEventArgs e) => await ShowTurboSettingsAsync(turningOn: false);
+
+    /// <summary>FPS counter settings (FrameRateDialog). Its screen picture shows the "Jump back in" game's banner,
+    /// already decoded for the banner.</summary>
+    private async void FrameRateSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dialogOpen) return;
+        _dialogOpen = true;
+        try { await new FrameRateDialog(_heroGame?.Hero, _animate) { XamlRoot = Root.XamlRoot }.ShowAsync(); }
+        finally { _dialogOpen = false; }
+    }
 
     private async Task<bool> ShowTurboSettingsAsync(bool turningOn)
     {

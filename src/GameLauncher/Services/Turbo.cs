@@ -38,7 +38,7 @@ public static class Turbo
         @"\Battle.net\", @"\Epic Games\Launcher\", @"\GOG Galaxy\",
     ];
 
-    private static bool IsStoreLauncher(string path) =>
+    internal static bool IsStoreLauncher(string path) =>
         StoreLaunchers.Any(l => path.Contains(l, StringComparison.OrdinalIgnoreCase));
 
     // ---------- Settings ----------

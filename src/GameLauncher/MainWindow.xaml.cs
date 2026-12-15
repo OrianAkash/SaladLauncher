@@ -86,7 +86,12 @@ public sealed partial class MainWindow : Window
         RebuildSourceBar();
         ApplyFilter();
         App.Note($"start: {_games.Count} games from the cache, {_games.Count(g => g.CoverPath is not null || g.HeroPath is not null)} with art, build {BuildStamp()}");
-        AppWindow.Closing += (_, _) => App.Note($"window closed after {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds:0} s", wait: true);
+        AppWindow.Closing += (_, _) =>
+        {
+            FrameRate.Shutdown(); // the FPS counter goes with the launcher, and its session with it
+            App.Note($"window closed after {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds:0} s", wait: true);
+        };
+        FrameRate.StopLeftoversLater();
 
         Root.Loaded += async (_, _) =>
         {
@@ -134,6 +139,7 @@ public sealed partial class MainWindow : Window
     {
         var changed = Math.Abs(scale - _textScale) > 0.001;
         _textScale = scale;
+        FrameRate.TextScale = scale; // the FPS counter in games grows with Windows' text size too
         _captionHeight = Math.Ceiling(CaptionAtNormalSize * scale);
         Hero.Height = Math.Round(236 + 40 * (scale - 1));
         if (!changed) return;
@@ -687,7 +693,9 @@ public sealed partial class MainWindow : Window
         try
         {
             GameLibrary.Launch(game);
-            ShowToast($"Launching {game.Name}", turbo?.Note, InfoBarSeverity.Informational);
+            var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
+            var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
+            ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
             if (turbo is not null && Turbo.Active) AfterTurboLaunch();
             _games = GameLibrary.Sort(_games);
             _ = Task.Run(() => GameLibrary.SaveCache(_games));

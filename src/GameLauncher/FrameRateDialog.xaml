@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FPS counter settings, a sibling of the Turbo page: grouped rows, a short header above a group and a one line
+     note under it, the system font, changes applied at once (Done only closes). The position is picked on a
+     small picture of a game screen (the last played game's banner): four slots in its corners, the counter
+     sitting in the picked one, like Hot Corners on a Mac. The counter there is drawn exactly as it shows in
+     games (FrameOverlay): Bahnschrift on a dark plate. -->
+<ContentDialog
+    x:Class="GameLauncher.FrameRateDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    CloseButtonText="Done"
+    DefaultButton="Close">
+    <ContentDialog.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- The settings switch green, as on the Turbo page. Contrast themes keep the system's own colors. -->
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FF2FB463" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FF38C56E" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#FF29A057" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF0C1A11" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FF0C1A11" />
+                    <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FF0C1A11" />
+                    <SolidColorBrush x:Key="SlotStroke" Color="#59FFFFFF" />
+                    <SolidColorBrush x:Key="SlotStrokeHover" Color="#B3FFFFFF" />
+                    <SolidColorBrush x:Key="SlotFill" Color="#40000000" />
+                    <SolidColorBrush x:Key="SlotFillHover" Color="#66000000" />
+                    <SolidColorBrush x:Key="ChipFill" Color="#A30E1014" />
+                    <SolidColorBrush x:Key="ChipStroke" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="ChipLabel" Color="#B8FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="SlotStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="SlotStrokeHover" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SlotFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="SlotFillHover" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ChipFill" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="ChipStroke" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="ChipLabel" Color="{ThemeResource SystemColorWindowTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text</FontFamily>
+
+            <Style x:Key="DialogTitle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe UI Variable Display" />
+                <Setter Property="FontSize" Value="20" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="GroupHeader" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="15,22,15,8" />
+            </Style>
+            <Style x:Key="GroupNote" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Margin" Value="15,7,15,0" />
+            </Style>
+            <Style x:Key="RowText" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,10,0,10" />
+            </Style>
+            <Style x:Key="Group" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
+
+            <!-- One corner of the screen picture: the whole quarter takes the click (an easy target), and the slot
+                 the counter would sit in is drawn in its corner. The picked one's slot is empty: the counter
+                 itself sits there. -->
+            <Style x:Key="CornerSlot" TargetType="RadioButton">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="12" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid Background="Transparent">
+                                <Border x:Name="Slot" Width="72" Height="26"
+                                        Margin="{TemplateBinding Padding}"
+                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                        CornerRadius="6" BorderThickness="1"
+                                        BorderBrush="{ThemeResource SlotStroke}" Background="{ThemeResource SlotFill}" />
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Slot.BorderBrush" Value="{ThemeResource SlotStrokeHover}" />
+                                                <Setter Target="Slot.Background" Value="{ThemeResource SlotFillHover}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Slot.BorderBrush" Value="{ThemeResource SlotStrokeHover}" />
+                                                <Setter Target="Slot.Background" Value="{ThemeResource SlotFillHover}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled" />
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="Slot.Opacity" Value="0" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Unchecked" />
+                                        <VisualState x:Name="Indeterminate" />
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </ContentDialog.Resources>
+
+    <ContentDialog.Title>
+        <TextBlock Text="FPS counter" Style="{StaticResource DialogTitle}" />
+    </ContentDialog.Title>
+
+    <StackPanel Width="420">
+        <Grid Style="{StaticResource Group}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid MinHeight="44" Padding="14,0,14,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Show FPS in games" Style="{StaticResource RowText}" />
+                <!-- Just the switch: its empty label area would widen the focus ring past the row. -->
+                <ToggleSwitch x:Name="ShowSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Width="40"
+                              Margin="12,0,0,0" VerticalAlignment="Center"
+                              AutomationProperties.Name="Show FPS in games" Toggled="ShowSwitch_Toggled" />
+            </Grid>
+            <!-- Only when Windows doesn't let the launcher read frame timing yet. One button, and it says what it
+                 does next: Windows' own permission prompt follows. -->
+            <Border x:Name="PermissionLine" Grid.Row="1" Height="1" Margin="14,0,0,0" Visibility="Collapsed"
+                    Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+            <Grid x:Name="PermissionRow" Grid.Row="2" MinHeight="44" Padding="14,0,14,0" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="PermissionText" Style="{StaticResource RowText}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button x:Name="PermissionButton" Grid.Column="1" Content="Continue" Margin="12,0,0,0" VerticalAlignment="Center"
+                        Click="PermissionButton_Click" />
+            </Grid>
+        </Grid>
+        <TextBlock Text="Shows over games you start here, in a window or borderless" Style="{StaticResource GroupNote}" />
+
+        <TextBlock x:Name="PositionHeader" Text="Position" Style="{StaticResource GroupHeader}" />
+        <Grid x:Name="PositionGroup" Style="{StaticResource Group}" Padding="14">
+            <!-- A game screen in miniature: 16 to 9, rounded like the cover art. -->
+            <Grid x:Name="Screen" Height="219" CornerRadius="6" Background="#FF161A21"
+                  AutomationProperties.Name="Position" SizeChanged="Screen_SizeChanged">
+                <Rectangle AutomationProperties.AccessibilityView="Raw">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#FF2A3140" Offset="0" />
+                            <GradientStop Color="#FF12151B" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+                <Image x:Name="ScreenArt" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
+                <Rectangle Fill="#29000000" AutomationProperties.AccessibilityView="Raw" />
+
+                <Grid x:Name="Corners">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <RadioButton x:Name="TopLeft" Tag="TopLeft" GroupName="FpsCorner" Style="{StaticResource CornerSlot}"
+                                 HorizontalContentAlignment="Left" VerticalContentAlignment="Top"
+                                 AutomationProperties.Name="Top left" Checked="Corner_Checked" />
+                    <RadioButton x:Name="TopRight" Tag="TopRight" Grid.Column="1" GroupName="FpsCorner" Style="{StaticResource CornerSlot}"
+                                 HorizontalContentAlignment="Right" VerticalContentAlignment="Top"
+                                 AutomationProperties.Name="Top right" Checked="Corner_Checked" />
+                    <RadioButton x:Name="BottomLeft" Tag="BottomLeft" Grid.Row="1" GroupName="FpsCorner" Style="{StaticResource CornerSlot}"
+                                 HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom"
+                                 AutomationProperties.Name="Bottom left" Checked="Corner_Checked" />
+                    <RadioButton x:Name="BottomRight" Tag="BottomRight" Grid.Row="1" Grid.Column="1" GroupName="FpsCorner" Style="{StaticResource CornerSlot}"
+                                 HorizontalContentAlignment="Right" VerticalContentAlignment="Bottom"
+                                 AutomationProperties.Name="Bottom right" Checked="Corner_Checked" />
+                </Grid>
+
+                <!-- The counter, as games show it. Moved to the picked corner (FrameRateDialog.PlaceChip). -->
+                <Border x:Name="Chip" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False"
+                        Padding="8,6" CornerRadius="6" BorderThickness="1" SizeChanged="Chip_SizeChanged"
+                        Background="{ThemeResource ChipFill}" BorderBrush="{ThemeResource ChipStroke}"
+                        AutomationProperties.AccessibilityView="Raw">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="144" FontFamily="Bahnschrift" FontWeight="SemiBold" FontSize="16" Foreground="White"
+                                   TextLineBounds="Tight" VerticalAlignment="Bottom" />
+                        <TextBlock Text="FPS" FontFamily="Bahnschrift" FontWeight="SemiBold" FontSize="11" CharacterSpacing="80"
+                                   Foreground="{ThemeResource ChipLabel}" Margin="5,0,0,0"
+                                   TextLineBounds="Tight" VerticalAlignment="Bottom" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </StackPanel>
+</ContentDialog>
