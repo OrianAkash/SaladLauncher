@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Console mode: the whole screen, made for a controller and a couch (ConsoleView*.cs). Made the first time console
+     mode opens, never before. Everything is laid out on a 1080 high design canvas inside a Viewbox, so it is the
+     same picture on any screen size (the canvas is as wide as the screen's shape), and the game art sits behind
+     it at the screen's own size. Focus is the launcher's own (one white highlight that moves), not the XAML
+     system focus, so the controller, the arrow keys and the mouse all move the same thing. -->
+<UserControl
+    x:Class="GameLauncher.ConsoleView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:GameLauncher.Models"
+    IsTabStop="True" UseSystemFocusVisuals="False" TabFocusNavigation="Cycle">
+
+    <UserControl.Resources>
+        <!-- Library tiles: the cover and nothing around it; the picked one gets a white ring, like the home row. -->
+        <Style x:Key="ConsoleTileStyle" TargetType="GridViewItem">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="UseSystemFocusVisuals" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GridViewItem">
+                        <ListViewItemPresenter
+                            SelectionCheckMarkVisualEnabled="False"
+                            CheckMode="Overlay"
+                            Background="Transparent"
+                            PointerOverBackground="Transparent"
+                            PressedBackground="Transparent"
+                            SelectedBackground="Transparent"
+                            SelectedPointerOverBackground="Transparent"
+                            SelectedPressedBackground="Transparent"
+                            SelectedBorderThickness="3"
+                            SelectedBorderBrush="White"
+                            SelectedPointerOverBorderBrush="White"
+                            SelectedPressedBorderBrush="White"
+                            SelectedInnerBorderBrush="Transparent"
+                            PointerOverBorderBrush="Transparent"
+                            CornerRadius="20"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            ContentMargin="{TemplateBinding Padding}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Stage" Background="#FF08090C">
+        <!-- Behind everything: the focused game's art at the screen's own size. -->
+        <Grid x:Name="ArtLayer" IsHitTestVisible="False">
+            <Image x:Name="ArtA" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+            <Image x:Name="ArtB" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+        </Grid>
+        <!-- Shade so text reads on any art: from the left (where the game's name sits), from the bottom, and a
+             little from the top (the bar). Eased stops, so no gradient edge ever shows. -->
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                    <GradientStop Offset="0" Color="#C2000000" />
+                    <GradientStop Offset="0.18" Color="#A6000000" />
+                    <GradientStop Offset="0.36" Color="#6B000000" />
+                    <GradientStop Offset="0.52" Color="#2E000000" />
+                    <GradientStop Offset="0.68" Color="#0A000000" />
+                    <GradientStop Offset="0.8" Color="#00000000" />
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                    <GradientStop Offset="0" Color="#80000000" />
+                    <GradientStop Offset="0.1" Color="#4D000000" />
+                    <GradientStop Offset="0.24" Color="#14000000" />
+                    <GradientStop Offset="0.4" Color="#00000000" />
+                    <GradientStop Offset="0.55" Color="#00000000" />
+                    <GradientStop Offset="0.72" Color="#3D000000" />
+                    <GradientStop Offset="0.86" Color="#8C000000" />
+                    <GradientStop Offset="1" Color="#C7000000" />
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+        <!-- The focused game's colors pooled in the shade, strongest at the bottom left under its name, so the dark
+             around the text is that game's dark (ConsoleView.Home.cs) -->
+        <Grid x:Name="WashLayer" IsHitTestVisible="False" />
+        <!-- The library is a page of its own: a darker, plainer room so the covers lead. -->
+        <Rectangle x:Name="LibraryShade" Fill="#D908090C" Opacity="0" IsHitTestVisible="False" />
+
+        <Viewbox Stretch="Uniform">
+            <Grid x:Name="Design" Width="1920" Height="1080">
+
+                <!-- ================= Home ================= -->
+                <Grid x:Name="HomePage">
+                    <!-- The row of games: placed and moved in code (ConsoleView.Home.cs). The focused game always
+                         sits under the ring at the left, and the row slides past it. -->
+                    <Canvas x:Name="Shelf" Margin="96,148,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Width="0" Height="252" />
+                    <Border x:Name="ShelfRing" Margin="89,141,0,0" Width="182" Height="266" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            CornerRadius="22" BorderThickness="3" BorderBrush="White" IsHitTestVisible="False" />
+
+                    <!-- The focused game: its logo (or its name, set like one), when you last played, and Play. -->
+                    <StackPanel x:Name="Info" Margin="96,0,96,104" VerticalAlignment="Bottom" HorizontalAlignment="Left" MaxWidth="1100">
+                        <Grid x:Name="InfoMark" Height="200" HorizontalAlignment="Left" MinWidth="200">
+                            <Image x:Name="InfoLogo" MaxWidth="620" MaxHeight="200" Stretch="Uniform" HorizontalAlignment="Left"
+                                   VerticalAlignment="Bottom" Opacity="0" ImageOpened="InfoLogo_ImageOpened" ImageFailed="InfoLogo_ImageFailed" />
+                            <TextBlock x:Name="InfoTitle" FontFamily="Bahnschrift" FontSize="84" FontWeight="SemiBold" FontStretch="Condensed"
+                                       LineHeight="80" LineStackingStrategy="BlockLineHeight" MaxLines="2" TextWrapping="Wrap"
+                                       VerticalAlignment="Bottom" Foreground="White" IsTextScaleFactorEnabled="False" MaxWidth="1000" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="22" Margin="0,30,0,0">
+                            <TextBlock x:Name="InfoMeta" FontSize="24" Foreground="White" Opacity="0.88" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                            <TextBlock x:Name="InfoSource" FontSize="17" FontWeight="SemiBold" CharacterSpacing="100" Foreground="White"
+                                       Opacity="0.66" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                        </StackPanel>
+                        <Grid Margin="0,34,0,0" HorizontalAlignment="Left">
+                            <!-- Play: the game's own color, like the desktop's Play. The white ring shows when the
+                                 controller is on it (Down from the row). -->
+                            <Border x:Name="PlayRing" Margin="-7" CornerRadius="39" BorderThickness="3" BorderBrush="White" Opacity="0" IsHitTestVisible="False" />
+                            <Button x:Name="PlayButton" MinWidth="232" Height="64" Padding="38,0,44,0" CornerRadius="32" BorderThickness="0"
+                                    Click="PlayButton_Click" UseSystemFocusVisuals="False" IsTabStop="False" AutomationProperties.Name="Play">
+                                <!-- Recolored in code with the game (ConsoleView.Home.cs, TintPlay) -->
+                                <Button.Resources>
+                                    <SolidColorBrush x:Key="ButtonBackground" Color="#FFE8ECF2" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFF4F6FA" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFD6DBE3" />
+                                    <SolidColorBrush x:Key="ButtonForeground" Color="#FF101216" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF101216" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF101216" />
+                                    <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                                </Button.Resources>
+                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                    <FontIcon x:Name="PlayGlyph" Glyph="&#xF5B0;" FontSize="20" IsTextScaleFactorEnabled="False" />
+                                    <TextBlock x:Name="PlayLabel" Text="Play" FontSize="25" FontWeight="SemiBold" FontStretch="SemiCondensed"
+                                               VerticalAlignment="Center" TextLineBounds="Tight" IsTextScaleFactorEnabled="False" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ================= Library ================= -->
+                <Grid x:Name="LibraryPage" Visibility="Collapsed" Margin="0,128,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="96,0,96,0" Height="52">
+                        <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LibraryCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"
+                                   CharacterSpacing="100" Foreground="White" Opacity="0.6" IsTextScaleFactorEnabled="False" />
+                    </Grid>
+                    <!-- Search: the query, over the covers it finds -->
+                    <Grid x:Name="SearchLine" Grid.Row="0" Margin="96,0,96,0" Height="52" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE721;" FontSize="24" Foreground="White" Opacity="0.7" IsTextScaleFactorEnabled="False" />
+                            <TextBlock x:Name="SearchText" FontSize="34" FontWeight="SemiBold" FontStretch="SemiCondensed" Foreground="White"
+                                       VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                            <Rectangle x:Name="SearchCaret" Width="3" Height="34" Fill="White" VerticalAlignment="Center" Margin="-13,0,0,0" />
+                        </StackPanel>
+                        <TextBlock x:Name="SearchCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"
+                                   CharacterSpacing="100" Foreground="White" Opacity="0.6" IsTextScaleFactorEnabled="False" />
+                    </Grid>
+                    <GridView x:Name="LibraryGrid" Grid.Row="1" Padding="88,20,88,40" SelectionMode="Single" IsTabStop="False"
+                              IsItemClickEnabled="False" SelectionChanged="LibraryGrid_SelectionChanged" DoubleTapped="LibraryGrid_DoubleTapped"
+                              ItemContainerStyle="{StaticResource ConsoleTileStyle}" ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                              IsSwipeEnabled="False" CanDragItems="False">
+                        <GridView.ItemContainerTransitions>
+                            <TransitionCollection />
+                        </GridView.ItemContainerTransitions>
+                        <GridView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsWrapGrid Orientation="Horizontal" Loaded="LibraryPanel_Loaded" />
+                            </ItemsPanelTemplate>
+                        </GridView.ItemsPanel>
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Game">
+                                <Grid CornerRadius="12" Background="{x:Bind TileBrush, Mode=OneWay}">
+                                    <Image Source="{x:Bind Cover, Mode=OneWay}" x:Phase="1" Stretch="UniformToFill"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Rectangle Visibility="{x:Bind TileDimVisibility, Mode=OneWay}" Fill="#66000000" IsHitTestVisible="False" />
+                                    <Image Source="{x:Bind TileLogo, Mode=OneWay}" x:Phase="1" Stretch="Uniform" MaxWidth="150" MaxHeight="104"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0,14,28" />
+                                    <TextBlock x:Name="NameOnTile" x:Load="{x:Bind ShowsNameOnTile, Mode=OneWay}" Text="{x:Bind CoverTitle}"
+                                               Margin="16,18,16,0" VerticalAlignment="Top" FontFamily="Bahnschrift" FontSize="32" FontWeight="Bold"
+                                               IsTextScaleFactorEnabled="False" FontStretch="Condensed" LineHeight="31"
+                                               LineStackingStrategy="BlockLineHeight" Foreground="White" TextWrapping="Wrap" MaxLines="5" />
+                                    <Border BorderThickness="1" CornerRadius="12" BorderBrush="#1FFFFFFF" />
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+                    <!-- Nothing found: say so, and how to get out -->
+                    <StackPanel x:Name="LibraryEmpty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10"
+                                Margin="0,0,0,200" Visibility="Collapsed">
+                        <TextBlock x:Name="LibraryEmptyTitle" FontSize="34" FontWeight="SemiBold" FontStretch="SemiCondensed"
+                                   Foreground="White" HorizontalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                        <TextBlock x:Name="LibraryEmptyBody" FontSize="22" Foreground="White" Opacity="0.7" HorizontalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- ================= Top bar ================= -->
+                <Grid x:Name="TopBar" Margin="96,44,96,0" Height="56" VerticalAlignment="Top">
+                    <StackPanel x:Name="Tabs" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="14">
+                        <StackPanel x:Name="BarButtons" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center" />
+                        <!-- Status: Turbo, the controller, the time -->
+                        <Grid x:Name="TurboMark" Width="46" Height="26" Margin="22,0,0,0" VerticalAlignment="Center"
+                              AutomationProperties.Name="Turbo">
+                            <Border x:Name="TurboMarkTrack" CornerRadius="13" Background="#24FFFFFF" BorderBrush="#24FFFFFF" BorderThickness="1" />
+                            <Grid x:Name="TurboMarkKnob" Width="20" Height="20" CornerRadius="10" HorizontalAlignment="Left" Margin="3,0,0,0"
+                                  Background="#4DFFFFFF">
+                                <FontIcon Glyph="&#xE7FC;" FontSize="11" Foreground="#F2FFFFFF" IsTextScaleFactorEnabled="False" x:Name="TurboMarkGlyph" />
+                            </Grid>
+                        </Grid>
+                        <StackPanel x:Name="PadMark" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE7FC;" FontSize="22" Foreground="White" Opacity="0.9" IsTextScaleFactorEnabled="False" />
+                            <FontIcon x:Name="PadBattery" FontSize="20" Foreground="White" Opacity="0.75" IsTextScaleFactorEnabled="False" Visibility="Collapsed" />
+                        </StackPanel>
+                        <TextBlock x:Name="Clock" FontSize="28" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Typography.NumeralAlignment="Tabular" IsTextScaleFactorEnabled="False" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- Starting a game: says it heard you until the game takes the screen -->
+                <Border x:Name="Starting" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64" Padding="26,16,30,16"
+                        CornerRadius="30" Background="#E6181A20" BorderBrush="#26FFFFFF" BorderThickness="1" Opacity="0" IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <ProgressRing x:Name="StartingRing" Width="24" Height="24" IsActive="False" Foreground="White" />
+                        <TextBlock x:Name="StartingText" FontSize="22" Foreground="White" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ================= On screen keyboard (search) ================= -->
+                <Border x:Name="Keyboard" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,40" Padding="26"
+                        CornerRadius="34" BorderThickness="1" BorderBrush="#24FFFFFF" Visibility="Collapsed">
+                    <Border.Background>
+                        <AcrylicBrush TintColor="#FF101216" TintOpacity="0.55" TintLuminosityOpacity="0.85" FallbackColor="#FF16181D" />
+                    </Border.Background>
+                    <StackPanel x:Name="KeyRows" Spacing="10" />
+                </Border>
+
+                <!-- ================= Quick menu ================= -->
+                <Grid x:Name="MenuLayer" Visibility="Collapsed">
+                    <Rectangle x:Name="MenuDim" Fill="#8C000000" Tapped="MenuDim_Tapped" />
+                    <Border x:Name="MenuPanel" Width="560" HorizontalAlignment="Right" Margin="0,24,24,24" CornerRadius="34" Padding="20,30,20,20"
+                            BorderThickness="1" BorderBrush="#24FFFFFF">
+                        <Border.Background>
+                            <AcrylicBrush TintColor="#FF101216" TintOpacity="0.6" TintLuminosityOpacity="0.88" FallbackColor="#FF16181D" />
+                        </Border.Background>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Margin="22,0,22,22" Spacing="2">
+                                <TextBlock x:Name="MenuClock" FontSize="56" FontWeight="SemiBold" Foreground="White" Typography.NumeralAlignment="Tabular"
+                                           IsTextScaleFactorEnabled="False" />
+                                <TextBlock x:Name="MenuDate" FontSize="21" Foreground="White" Opacity="0.7" IsTextScaleFactorEnabled="False" />
+                            </StackPanel>
+                            <StackPanel x:Name="MenuRows" Grid.Row="1" Spacing="4" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ================= Asked before sleep, restart, shut down ================= -->
+                <Grid x:Name="AskLayer" Visibility="Collapsed">
+                    <Rectangle Fill="#A6000000" />
+                    <Border Width="640" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="34" Padding="40,36,40,32"
+                            BorderThickness="1" BorderBrush="#24FFFFFF">
+                        <Border.Background>
+                            <AcrylicBrush TintColor="#FF101216" TintOpacity="0.62" TintLuminosityOpacity="0.9" FallbackColor="#FF16181D" />
+                        </Border.Background>
+                        <StackPanel Spacing="12">
+                            <TextBlock x:Name="AskTitle" FontSize="36" FontWeight="SemiBold" FontStretch="SemiCondensed" Foreground="White"
+                                       TextWrapping="Wrap" IsTextScaleFactorEnabled="False" />
+                            <TextBlock x:Name="AskBody" FontSize="22" Foreground="White" Opacity="0.72" TextWrapping="Wrap" IsTextScaleFactorEnabled="False" />
+                            <StackPanel x:Name="AskButtons" Orientation="Horizontal" Spacing="14" Margin="0,22,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Viewbox>
+    </Grid>
+</UserControl>

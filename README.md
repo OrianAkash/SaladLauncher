@@ -43,6 +43,10 @@ The installed launcher checks the [Releases](https://github.com/OrianAkash/Salad
 - **Hide** a game with **Delete**, and **Ctrl+Z** brings it back. Hidden games can be shown again from the gear menu. Nothing on your PC is ever deleted.
 - **Rescan** (**F5**) looks for newly installed games. It also runs by itself every time the launcher opens.
 
+### Console mode
+
+Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Turbo is on for every game you start there, and **Start with Windows** in its quick menu boots straight into it.
+
 ### Turbo
 
 The switch in the top bar, off by default. While a game you started here is running, Turbo switches to the High performance power plan, pauses a few Windows background tasks like search indexing, and closes apps you choose, like your browser. When the game closes, everything goes back the way it was. Pick what it does in **Turbo settings** in the gear menu. Pausing the background tasks needs admin permission, so Windows asks as the game starts; say No and the game still starts.

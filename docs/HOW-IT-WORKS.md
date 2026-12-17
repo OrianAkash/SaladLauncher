@@ -26,6 +26,31 @@ The switch in the top bar, off by default and remembered. It makes room for a ga
 - **Apps:** closes only the apps you tick in Turbo settings, the way clicking X does, so an app with unsaved work asks and then stays open. Closed apps open again afterwards. Launchers and stores, Discord and other voice chat, security, drivers and their panels, anti cheat, OBS and Windows itself can't be picked.
 - **When it ends:** Turbo follows the game by its install folder. The game counts as playing once something from that folder has run for a minute, and Turbo ends a few seconds after nothing from it runs any more. Before that, a quiet folder means the game is still starting: many games start through a small program that hands over to a store launcher and exits (Red Dead Redemption 2 runs PlayRDR2.exe, which opens the Rockstar launcher, which starts the game later), so Turbo waits up to five minutes for the game, or up to fifteen while a store launcher that opened for it is still up. Turning the switch off mid game puts everything back at once. What to put back is written to `turbo-session.json` first, so if the launcher crashes the next start puts it right. Games whose folder can't be told apart (a whole drive, Program Files) start without Turbo, with a message saying so. `turbo.log` records what Turbo did.
 
+## Console mode
+
+A full screen home for playing from the couch with a controller. Any controller Windows treats as an Xbox controller works (Xbox controllers over USB, Bluetooth or the wireless adapter, and most PC controllers in their XInput mode). The keyboard and mouse work too.
+
+- **Getting in:** the console button in the top bar, **F11**, or the **Menu** button on a controller while the launcher is in front. **Start with Windows** in the quick menu opens the launcher straight into console mode when you sign in. **Desktop mode** in the quick menu (or **F11**) goes back, to the window size you had.
+- **Home:** the games you played last in a row, with a Library tile at the end. The game under the highlight fills the screen with its art, with its logo, when you last played it, and **Play** in its own color. Up from the row is the top bar; down is Play.
+- **Library:** every game as a cover, A to Z. **LB** and **RB** step through the launchers (All, Steam, Epic and so on).
+- **Search:** **Y**, the search button, or just typing on a keyboard. Every game shows at first and the list narrows as you type; names that start with what you typed come first. The on screen keyboard is laid out like a real one; **X** deletes, **Y** types a space, and **Menu** or the check key is Done.
+- **Quick menu** (**Menu** button): the time, Turbo, the FPS counter, sounds, volume (left and right, in steps of 2), Start with Windows, Desktop mode, and Sleep, Restart and Shut down (each asks first).
+- **Turbo** is on for every game started in console mode, whatever the switch says on the desktop (your own setting comes back when you leave). It switches the power plan and closes your picked apps as usual, but it doesn't pause Windows services there: that needs Windows' permission prompt, which a controller can't answer. When the game closes, the apps open again minimized and console mode comes back to the front, with that game first in the row.
+- **The top bar** shows Home and Library, search and the quick menu, a green mark while Turbo is on, the controller's battery (when it has one), and the time.
+- **Speed:** console mode is built the first time you open it (about 80 ms), costs nothing until then, and opens again in about 35 ms. The controller is read 60 times a second only while console mode is in front; on the desktop, ten times a second, only to notice Menu.
+
+| Controller | Keyboard | Does |
+|---|---|---|
+| D-pad or left stick | Arrow keys | Move the highlight |
+| A | Enter or Space | Play, pick |
+| B | Esc or Backspace | Back |
+| LB / RB | Page Up / Page Down | Home and Library, or the launcher filter in the library |
+| LT / RT | | Home / Library |
+| View | | Switch between Home and Library |
+| Y | Type anything | Search |
+| Menu | F10 or the menu key | Quick menu |
+| | F11 | Leave console mode |
+
 ## FPS counter
 
 Gear menu > **FPS counter**, off by default. It shows how many frames per second a game you start here draws, as a small number in the corner you pick. It shows only while that game is the window in front, and clicks go straight through it.

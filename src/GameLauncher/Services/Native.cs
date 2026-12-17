@@ -128,6 +128,43 @@ internal static unsafe partial class Native
         return 1;
     }
 
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint to, [MarshalAs(UnmanagedType.Bool)] bool on);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BringWindowToTop(nint window);
+
+    /// <summary>Brings the launcher back to the front when a game closes (console mode). Windows only lets the
+    /// app in front give the front away, so for that moment the launcher shares its input queue with it.</summary>
+    public static void BringToFront(nint window)
+    {
+        var front = GetForegroundWindow();
+        if (front == window) return;
+        var theirs = front == 0 ? 0 : GetWindowThreadProcessId(front, out _);
+        var mine = GetCurrentThreadId();
+        var attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
+        try
+        {
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+        }
+        finally { if (attached) AttachThreadInput(mine, theirs, false); }
+    }
+
+    public static bool IsInFront(nint window) => GetForegroundWindow() == window;
+
     /// <summary>Asks a window to close, exactly like clicking its X: the app can still ask to save.</summary>
     public static void AskToClose(nint window) => PostMessage(window, WmClose, 0, 0);
 

@@ -1,0 +1,533 @@
+using System.Numerics;
+using GameLauncher.Models;
+using GameLauncher.Services;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace GameLauncher;
+
+/// <summary>
+/// Home: the row of games, and the focused game's art, colors and Play.
+/// The highlight never travels along the row: it stays put at the left, and the row slides under it, so your
+/// eyes stay in one place and the game's name and Play sit right below it. The focused cover is lifted to one
+/// and a half times the others, standing on the same baseline. Moves are springs on the compositor that pick
+/// up from wherever the row is, so holding a direction glides smoothly instead of stepping, and nothing waits
+/// for a move to finish. With Windows animations off the row simply moves.
+/// </summary>
+public sealed partial class ConsoleView
+{
+    // Design units (the 1080 high canvas)
+    private const float TileW = 112, TileH = 168, Lift = 1.5f, Gap = 20;
+    private const float Slot = TileW + Gap;
+    private const float LiftExtra = TileW * (Lift - 1); // the room the lifted cover takes beyond its slot
+    private const int ShelfSize = 11;                   // games in the row; the library tile comes after them
+
+    /// <summary>Row moves: quick and without overshoot (nothing was thrown). The lift: a breath of give.</summary>
+    private static readonly Spring SlideSpring = new(0.3, 1), LiftSpring = new(0.28, 0.86), RiseSpring = new(0.42, 1);
+
+    private sealed class ShelfTile(Game? game, FrameworkElement element, CompositionPropertySet props)
+    {
+        public Game? Game { get; } = game;          // null: the library tile at the end
+        public FrameworkElement Element { get; } = element;
+        public SpringScalar X { get; } = new(props, "X");
+        public SpringScalar S { get; } = new(props, "S");
+        public SpringScalar Y { get; } = new(props, "Y");
+        public SpringScalar O { get; } = new(props, "O");
+    }
+
+    private readonly List<ShelfTile> _shelf = [];
+    private int _shelfIndex;
+    private bool _shelfStale;
+
+    private IEnumerable<Game> ShelfGames() => _host.ConsoleGames.Take(ShelfSize);
+
+    private Game? FocusedShelfGame => _shelfIndex < _shelf.Count ? _shelf[_shelfIndex].Game : null;
+
+    /// <summary>The row, made again (it is a dozen small tiles). <paramref name="entering"/>: rise in one after another.</summary>
+    private void BuildShelf(int focus, bool entering)
+    {
+        Shelf.Children.Clear();
+        _shelf.Clear();
+        var games = ShelfGames().ToList();
+        var i = 0;
+        foreach (var game in games.Cast<Game?>().Append(null))
+        {
+            var element = game is null ? LibraryTile() : GameTile(game);
+            Canvas.SetTop(element, TileH * Lift - TileH); // on the row's baseline
+            element.CenterPoint = new Vector3(0, TileH, 0); // lifts up and to the right from the bottom left
+            Shelf.Children.Add(element);
+
+            var props = _c.CreatePropertySet();
+            props.InsertScalar("X", 0);
+            props.InsertScalar("S", 1);
+            props.InsertScalar("Y", 0);
+            props.InsertScalar("O", 1);
+            var tile = new ShelfTile(game, element, props);
+            _shelf.Add(tile);
+
+            var place = _c.CreateExpressionAnimation("Vector3(p.X, p.Y, 0)");
+            place.SetReferenceParameter("p", props);
+            place.Target = "Translation";
+            element.StartAnimation(place);
+            var size = _c.CreateExpressionAnimation("Vector3(p.S, p.S, 1)");
+            size.SetReferenceParameter("p", props);
+            size.Target = "Scale";
+            element.StartAnimation(size);
+            // Covers that slide off to the left of the highlight fade out as they go; nothing shows behind it.
+            var fade = _c.CreateExpressionAnimation($"Clamp((p.X + {Slot * 0.55f}) / {Slot * 0.55f}, 0, 1) * p.O");
+            fade.SetReferenceParameter("p", props);
+            fade.Target = "Opacity";
+            element.StartAnimation(fade);
+
+            var index = i++;
+            element.Tapped += (_, e) =>
+            {
+                e.Handled = true;
+                Focus(FocusState.Programmatic);
+                if (_library) return;
+                if (_zone != Zone.Shelf) { _zone = Zone.Shelf; RefreshFocus(); }
+                if (index != _shelfIndex) MoveShelfTo(index);
+            };
+            element.DoubleTapped += (_, e) =>
+            {
+                e.Handled = true;
+                if (index == _shelfIndex) ActivateShelf();
+            };
+        }
+
+        _shelfIndex = Math.Clamp(focus, 0, _shelf.Count - 1);
+        for (var t = 0; t < _shelf.Count; t++)
+        {
+            var tile = _shelf[t];
+            tile.X.Snap(TargetX(t));
+            tile.S.Snap(t == _shelfIndex ? Lift : 1);
+            if (entering && Animate && t < 9)
+            {
+                // Rising in, one after another, quickly: the last starts well inside half a second.
+                tile.Y.Snap(26);
+                tile.O.Snap(0);
+                var delay = 90 + (int)(46 * Math.Pow(t, 0.85));
+                var (y, o) = (tile.Y, tile.O);
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+                {
+                    await Task.Delay(delay);
+                    y.Go(0, RiseSpring);
+                    o.Go(1, RiseSpring);
+                });
+            }
+        }
+        ShowFocusedGame(immediate: true);
+    }
+
+    /// <summary>Where a tile rests when the focus is on <see cref="_shelfIndex"/>: the focused one at 0 (under the
+    /// ring), the ones after it to its right past the lifted cover, the ones before it off to the left.</summary>
+    private float TargetX(int index)
+    {
+        var d = index - _shelfIndex;
+        return d * Slot + (d > 0 ? LiftExtra : 0);
+    }
+
+    private FrameworkElement GameTile(Game game)
+    {
+        var tile = new Grid
+        {
+            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10),
+            Background = game.TileBrush,
+        };
+        tile.Children.Add(new Image { Source = game.Cover, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        if (game.TileDimVisibility == Visibility.Visible)
+            tile.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0x66, 0, 0, 0)) });
+        if (game.TileLogo is { } logo)
+            tile.Children.Add(new Image { Source = logo, Stretch = Stretch.Uniform, MaxWidth = 92, MaxHeight = 64, Margin = new Thickness(8, 0, 8, 16) });
+        if (game.ShowsNameOnTile)
+            tile.Children.Add(new TextBlock
+            {
+                Text = game.CoverTitle, Margin = new Thickness(10, 11, 10, 0), VerticalAlignment = VerticalAlignment.Top,
+                FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontStretch = Windows.UI.Text.FontStretch.Condensed,
+                LineHeight = 19, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextWrapping = TextWrapping.Wrap,
+                MaxLines = 5, Foreground = White, IsTextScaleFactorEnabled = false,
+            });
+        tile.Children.Add(new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)) });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, game.Name);
+        return tile;
+    }
+
+    /// <summary>The last tile in the row: the way to every game.</summary>
+    private FrameworkElement LibraryTile()
+    {
+        var tile = new Grid
+        {
+            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), Background = Glass,
+            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+        };
+        var inside = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        inside.Children.Add(new FontIcon { Glyph = "", FontSize = 30, Foreground = White, IsTextScaleFactorEnabled = false });
+        inside.Children.Add(new TextBlock
+        {
+            Text = "LIBRARY", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 100,
+            Foreground = White, Opacity = 0.8, HorizontalAlignment = HorizontalAlignment.Center, IsTextScaleFactorEnabled = false,
+        });
+        tile.Children.Add(inside);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, "Library");
+        return tile;
+    }
+
+    private void ShelfInput(Pad pad)
+    {
+        switch (pad)
+        {
+            case Pad.Left: StepShelf(-1); break;
+            case Pad.Right: StepShelf(1); break;
+            case Pad.Up:
+                _zone = Zone.Bar;
+                _barIndex = Array.IndexOf(BarOrder, BarItem.Home);
+                RefreshFocus();
+                UiSound.Play(UiSound.Kind.Move);
+                break;
+            case Pad.Down:
+                _zone = Zone.Play;
+                RefreshFocus();
+                UiSound.Play(UiSound.Kind.Move);
+                break;
+            case Pad.A: ActivateShelf(); break;
+        }
+    }
+
+    private void PlayInput(Pad pad)
+    {
+        switch (pad)
+        {
+            case Pad.Up or Pad.B:
+                _zone = Zone.Shelf;
+                RefreshFocus();
+                UiSound.Play(pad == Pad.B ? UiSound.Kind.Back : UiSound.Kind.Move);
+                break;
+            case Pad.A: ActivateShelf(); break;
+            case Pad.Left or Pad.Right: StepShelf(pad == Pad.Left ? -1 : 1); break; // the row still answers from here
+            case Pad.Down: UiSound.Play(UiSound.Kind.Bump); break;
+        }
+    }
+
+    private void StepShelf(int step)
+    {
+        var next = _shelfIndex + step;
+        if (next < 0 || next >= _shelf.Count) { UiSound.Play(UiSound.Kind.Bump); Nudge(step); return; }
+        MoveShelfTo(next);
+        UiSound.Play(UiSound.Kind.Move);
+    }
+
+    private void MoveShelfTo(int index)
+    {
+        var before = _shelfIndex;
+        _shelfIndex = index;
+        for (var t = 0; t < _shelf.Count; t++)
+        {
+            var tile = _shelf[t];
+            if (Animate) tile.X.Go(TargetX(t), SlideSpring); else tile.X.Snap(TargetX(t));
+            if (t == before || t == index)
+            {
+                var size = t == index ? Lift : 1;
+                if (Animate) tile.S.Go(size, LiftSpring); else tile.S.Snap(size);
+            }
+        }
+        ShowFocusedGame(immediate: false);
+    }
+
+    /// <summary>At either end the row gives a little and comes back, so the press is felt rather than ignored.</summary>
+    private void Nudge(int step)
+    {
+        if (!Animate) return;
+        foreach (var (tile, t) in _shelf.Select((s, t) => (s, t)))
+        {
+            var rest = TargetX(t);
+            tile.X.Go(rest - step * 10, new Spring(0.12, 1));
+            var x = tile.X;
+            DispatcherQueue.TryEnqueue(async () => { await Task.Delay(90); x.Go(rest, new Spring(0.32, 0.7)); });
+        }
+    }
+
+    private void ActivateShelf()
+    {
+        if (FocusedShelfGame is { } game) Play(game);
+        else GoLibrary(); // the library tile
+    }
+
+    private void PlayButton_Click(object sender, RoutedEventArgs e)
+    {
+        Focus(FocusState.Programmatic);
+        ActivateShelf();
+    }
+
+    /// <summary>Starts a game: the button gives, a small chime, and a note at the bottom until the game is up.</summary>
+    private void Play(Game game, UIElement? pressed = null)
+    {
+        Pulse(pressed ?? PlayButton);
+        UiSound.Play(UiSound.Kind.Launch);
+        ShowStarting(game);
+        _shelfStale = true;
+        _host.PlayFromConsole(game);
+    }
+
+    // ---------- Starting ----------
+
+    private int _startingTicket;
+
+    private async void ShowStarting(Game game)
+    {
+        var ticket = ++_startingTicket;
+        StartingText.Text = $"Starting {game.Name}";
+        StartingRing.IsActive = true;
+        Starting.Opacity = 1;
+        await Task.Delay(TimeSpan.FromSeconds(25)); // the game normally takes the screen long before this
+        if (ticket == _startingTicket) HideStarting();
+    }
+
+    private void HideStarting()
+    {
+        _startingTicket++;
+        Starting.Opacity = 0;
+        StartingRing.IsActive = false;
+    }
+
+    // ---------- The focused game: name, Play, art and colors ----------
+
+    private void ShowFocusedGame(bool immediate)
+    {
+        var game = FocusedShelfGame;
+        if (game is null)
+        {
+            // The library tile
+            InfoLogo.Source = null;
+            InfoLogo.Visibility = Visibility.Collapsed;
+            InfoTitle.Visibility = Visibility.Visible;
+            InfoTitle.Text = "LIBRARY";
+            InfoMeta.Text = Game.Plural(_host.ConsoleGames.Count, "game");
+            InfoSource.Text = "";
+            PlayLabel.Text = "Open";
+            PlayGlyph.Glyph = "";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, "Open the library");
+        }
+        else
+        {
+            var logo = game.LogoPath is not null ? game.Logo : null;
+            InfoLogo.Opacity = 0;
+            InfoLogo.Source = logo;
+            InfoLogo.Visibility = logo is null ? Visibility.Collapsed : Visibility.Visible;
+            if (logo is BitmapImage { PixelWidth: > 0 }) InfoLogo.Opacity = 1; // already decoded: no fade
+            InfoTitle.Visibility = logo is null ? Visibility.Visible : Visibility.Collapsed;
+            InfoTitle.Text = game.CoverTitle;
+            InfoMeta.Text = game.LastPlayed is null ? "Not played yet" : game.LastPlayedText;
+            InfoSource.Text = game.SourceLabel;
+            PlayLabel.Text = "Play";
+            PlayGlyph.Glyph = "";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, game.PlayLabel);
+        }
+        ShowArt(game, immediate);
+        ShowWash(game);
+    }
+
+    private void InfoLogo_ImageOpened(object sender, RoutedEventArgs e) => InfoLogo.Opacity = 1;
+
+    private void InfoLogo_ImageFailed(object sender, ExceptionRoutedEventArgs e)
+    {
+        InfoLogo.Visibility = Visibility.Collapsed;
+        InfoTitle.Visibility = Visibility.Visible;
+    }
+
+    // ---------- Art: the focused game's banner across the screen ----------
+    // Decoded at the screen's own height (sharp on a TV, and no bigger than that), a few kept for going back and
+    // forth. While the row is moving quickly only the game you stop on is loaded, then it fades in over the last
+    // one and settles from a touch larger, like a camera finishing a push in.
+
+    private readonly Dictionary<string, BitmapImage> _art = [];
+    private readonly LinkedList<string> _artOrder = new();
+    private string? _artPath;
+    private Image? _artFront;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _artWait;
+    private Game? _artNext;
+
+    private void ShowArt(Game? game, bool immediate)
+    {
+        _artNext = game;
+        if (immediate) { ShowArtNow(); return; }
+        if (_artWait is null)
+        {
+            _artWait = DispatcherQueue.CreateTimer();
+            _artWait.IsRepeating = false;
+            _artWait.Interval = TimeSpan.FromMilliseconds(110);
+            _artWait.Tick += (_, _) => ShowArtNow();
+        }
+        _artWait.Stop();
+        _artWait.Start();
+    }
+
+    private void ShowArtNow()
+    {
+        var path = _artNext?.HeroPath;
+        if (path == _artPath) return;
+        _artPath = path;
+        ArtA.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        ArtB.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        if (path is null)
+        {
+            ArtA.Opacity = ArtB.Opacity = 0;
+            _artFront = null;
+            return;
+        }
+        var incoming = ReferenceEquals(_artFront, ArtA) ? ArtB : ArtA;
+        var outgoing = ReferenceEquals(incoming, ArtA) ? ArtB : ArtA;
+        var bitmap = ArtBitmap(path);
+        incoming.ImageOpened -= Art_ImageOpened;
+        incoming.OpacityTransition = null;
+        incoming.Opacity = 0;
+        incoming.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        Canvas.SetZIndex(incoming, 1);
+        Canvas.SetZIndex(outgoing, 0);
+        incoming.Source = bitmap;
+        _artFront = incoming;
+        if (bitmap.PixelWidth > 0) Reveal(incoming);
+        else incoming.ImageOpened += Art_ImageOpened;
+    }
+
+    private void Art_ImageOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is Image image && ReferenceEquals(image, _artFront)) Reveal(image);
+    }
+
+    private void Reveal(Image image)
+    {
+        image.Opacity = 1;
+        var other = ReferenceEquals(image, ArtA) ? ArtB : ArtA;
+        other.Opacity = 0; // under the new one, so the two never show a dark dip between them
+        if (!Animate) return;
+        image.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)ArtLayer.ActualHeight / 2, 0);
+        image.Scale = Vector3.One;
+        var settle = _c.CreateVector3KeyFrameAnimation();
+        settle.InsertKeyFrame(0, new Vector3(1.04f, 1.04f, 1));
+        settle.InsertKeyFrame(1, Vector3.One, EaseOut);
+        settle.Duration = TimeSpan.FromMilliseconds(1600);
+        settle.Target = "Scale";
+        image.StartAnimation(settle);
+    }
+
+    private BitmapImage ArtBitmap(string path)
+    {
+        if (_art.TryGetValue(path, out var known))
+        {
+            _artOrder.Remove(path);
+            _artOrder.AddFirst(path);
+            return known;
+        }
+        var height = (int)Math.Ceiling(Math.Max(ActualHeight, 720) * (XamlRoot?.RasterizationScale ?? 1));
+        var bitmap = new BitmapImage { DecodePixelHeight = height, UriSource = new Uri(path) };
+        _art[path] = bitmap;
+        _artOrder.AddFirst(path);
+        while (_artOrder.Count > 5)
+        {
+            _art.Remove(_artOrder.Last!.Value);
+            _artOrder.RemoveLast();
+        }
+        return bitmap;
+    }
+
+    // ---------- Colors: the game's palette in the shade, and Play in its color ----------
+
+    private ContainerVisual? _washRoot;
+    private ContainerVisual? _washNow;
+    private string? _washKey;
+
+    private async void ShowWash(Game? game)
+    {
+        var source = game?.CoverPath ?? game?.HeroPath;
+        var key = game is null ? "library" : source ?? "tile:" + game.Id;
+        if (key == _washKey) return;
+        _washKey = key;
+        uint[]? colors = game is null ? null : source is null ? TilePalette.Colors(game.Id) : await Palette.ForAsync(source);
+        if (key != _washKey) return; // moved on while the colors were read
+        TintPlay(colors?[0]);
+
+        if (_washRoot is null)
+        {
+            _washRoot = _c.CreateContainerVisual();
+            _washRoot.RelativeSizeAdjustment = Vector2.One;
+            ElementCompositionPreview.SetElementChildVisual(WashLayer, _washRoot);
+        }
+        var old = _washNow;
+        var wash = colors is null ? null : MakeWash(colors);
+        _washNow = wash;
+        if (wash is not null)
+        {
+            wash.Opacity = 0;
+            _washRoot.Children.InsertAtTop(wash);
+            Fade(wash, 1, 380);
+        }
+        if (old is not null)
+        {
+            Fade(old, 0, 380);
+            await Task.Delay(420);
+            _washRoot.Children.Remove(old);
+            old.Dispose();
+        }
+    }
+
+    /// <summary>Three soft pools: the main color under the name at the bottom left, the others at the bottom
+    /// right and top left, leaving the art's middle clear.</summary>
+    private ContainerVisual MakeWash(uint[] colors)
+    {
+        (Vector2 Center, Vector2 Radius, float Strength)[] pools =
+        [
+            (new(0.06f, 1.02f), new(0.78f, 0.9f), 0.52f),
+            (new(0.96f, 1.08f), new(0.5f, 0.55f), 0.34f),
+            (new(-0.02f, -0.06f), new(0.42f, 0.48f), 0.3f),
+        ];
+        (float At, float Share)[] falloff = [(0f, 1f), (0.35f, 0.9f), (0.58f, 0.6f), (0.78f, 0.26f), (0.9f, 0.08f), (1f, 0f)];
+        var root = _c.CreateContainerVisual();
+        root.RelativeSizeAdjustment = Vector2.One;
+        for (var i = 0; i < 3 && i < colors.Length; i++)
+        {
+            var (center, radius, strength) = pools[i];
+            var argb = colors[i];
+            var brush = _c.CreateRadialGradientBrush();
+            brush.MappingMode = CompositionMappingMode.Relative;
+            brush.EllipseCenter = center;
+            brush.EllipseRadius = radius;
+            foreach (var (at, share) in falloff)
+                brush.ColorStops.Add(_c.CreateColorGradientStop(at, Windows.UI.Color.FromArgb((byte)(255 * strength * share), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)));
+            var sprite = _c.CreateSpriteVisual();
+            sprite.RelativeSizeAdjustment = Vector2.One;
+            sprite.Brush = brush;
+            root.Children.InsertAtTop(sprite);
+        }
+        return root;
+    }
+
+    private void Fade(Visual visual, float to, int ms)
+    {
+        var fade = _c.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, to, EaseOut);
+        fade.Duration = TimeSpan.FromMilliseconds(ms);
+        visual.StartAnimation("Opacity", fade);
+    }
+
+    /// <summary>Play in a light shade of the game's main color with a deep shade of it for the label (the
+    /// desktop's rule, Services/PlayColor.cs); near white when there is no color to go by. At once: the
+    /// controller moves it, and controller moves don't animate colors.</summary>
+    private void TintPlay(uint? main)
+    {
+        var set = main is { } argb ? PlayColor.For(argb) : PlayColor.For(0xFFE8ECF2);
+        void Put(string key, Windows.UI.Color color)
+        {
+            if (PlayButton.Resources.TryGetValue(key, out var value) && value is SolidColorBrush brush) brush.Color = color;
+        }
+        Put("ButtonBackground", set.Fill);
+        Put("ButtonBackgroundPointerOver", set.Hover);
+        Put("ButtonBackgroundPressed", set.Pressed);
+        Put("ButtonForeground", set.Text);
+        Put("ButtonForegroundPointerOver", set.Text);
+        Put("ButtonForegroundPressed", set.Text);
+    }
+}

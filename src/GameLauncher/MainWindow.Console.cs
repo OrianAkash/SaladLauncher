@@ -1,0 +1,195 @@
+using GameLauncher.Models;
+using GameLauncher.Services;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+
+namespace GameLauncher;
+
+/// <summary>
+/// Console mode (ConsoleView) from the window's side: going in and out, the controller, and Turbo.
+/// - In: the console button in the top bar, F11, the controller's Menu button while the launcher is in front, or
+///   starting with --console (how "Start with Windows" starts it). The window goes full screen, the desktop
+///   page is collapsed (so it costs nothing while hidden), and the glass backdrop is turned off under the opaque
+///   console screen.
+/// - Turbo is on for every game started in console mode, without pausing Windows services: that needs
+///   Windows' permission prompt, which a controller can't answer (Orian's call). Leaving puts the Turbo switch
+///   back to the user's own setting.
+/// - The controller is read only while the window is in front: every frame in console mode, ten times a second
+///   on the desktop (only to notice Menu). A game in front has it to itself.
+/// - Out: Desktop mode in the quick menu, or F11. The window comes back to the size it had.
+/// </summary>
+public sealed partial class MainWindow : IConsoleHost
+{
+    private ConsoleView? _console;
+    private bool _inConsole;
+    private Gamepad? _pad;
+    private bool _wasMaximized;
+    private bool _consoleTurbo;
+    private DispatcherTimer? _padStatusTimer;
+
+    private void SetUpConsole()
+    {
+        _pad = new Gamepad(DispatcherQueue);
+        _pad.Pressed += OnPadPressed;
+        _pad.ConnectionChanged += () => RefreshPadStatus();
+        UiSound.On = PcControls.Settings.Sounds;
+        Activated += (_, e) =>
+        {
+            var active = e.WindowActivationState != WindowActivationState.Deactivated;
+            ReadPad(active);
+            _console?.WindowActive(active && _inConsole);
+        };
+        if (Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument))
+            Root.Loaded += (_, _) => EnterConsole();
+    }
+
+    private void ReadPad(bool active)
+    {
+        if (_pad is null) return;
+        if (!active) { _pad.Stop(); return; }
+        _pad.Start(_inConsole ? 16 : 100);
+    }
+
+    private void OnPadPressed(Pad pad)
+    {
+        if (_inConsole) { _console?.Handle(pad); return; }
+        // On the desktop, the controller only does one thing: Menu opens console mode.
+        if (pad == Pad.Menu && !_dialogOpen) EnterConsole();
+    }
+
+    private void ConsoleButton_Click(object sender, RoutedEventArgs e) => EnterConsole();
+
+    private void ConsoleAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_dialogOpen) return;
+        args.Handled = true;
+        if (_inConsole) LeaveConsole();
+        else EnterConsole();
+    }
+
+    private void EnterConsole()
+    {
+        if (_inConsole || _dialogOpen) return;
+        _inConsole = true;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        UiSound.Prepare();
+
+        var made = -1L;
+        if (_console is null)
+        {
+            _console = new ConsoleView(this);
+            made = started.ElapsedMilliseconds;
+            Microsoft.UI.Xaml.Controls.Grid.SetRowSpan(_console, 3);
+            Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_console, 10);
+            Root.Children.Add(_console);
+        }
+        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(Toast, 11); // errors still show over console mode
+        SetDesktopShown(false);
+
+        _wasMaximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+
+        _consoleTurbo = true;
+        SetTurboSwitch(true); // not saved: the user's own setting comes back on the way out
+
+        _pad?.Swallow(); // the Menu press that opened it isn't also a press inside
+        _console.Enter();
+        RefreshPadStatus();
+        ReadPad(_windowActive);
+        _padStatusTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _padStatusTimer.Tick -= PadStatusTick;
+        _padStatusTimer.Tick += PadStatusTick;
+        _padStatusTimer.Start();
+        // Logged at the first frame drawn after it, so layout and drawing count too.
+        var ready = started.ElapsedMilliseconds;
+        void FirstFrame(object? s, object e)
+        {
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= FirstFrame;
+            App.Note($"console: on in {started.ElapsedMilliseconds} ms ({(made >= 0 ? $"screen made in {made} ms, " : "")}ready in {ready} ms)");
+        }
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += FirstFrame;
+    }
+
+    public async void LeaveConsole()
+    {
+        if (!_inConsole || _console is null) return;
+        _inConsole = false;
+        _padStatusTimer?.Stop();
+        ReadPad(_windowActive);
+        await _console.LeaveAsync();
+        if (_inConsole) return; // went back in meanwhile
+
+        AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+        if (_wasMaximized && AppWindow.Presenter is OverlappedPresenter p) p.Maximize();
+        SetDesktopShown(true);
+        SetTurboSwitch(Turbo.Settings.On);
+        // What was played meanwhile is on top now.
+        ApplyFilter(keepSelection: true);
+        SearchButton.Focus(FocusState.Programmatic);
+        App.Note("console: off");
+    }
+
+    /// <summary>The desktop page goes out of the way under console mode (collapsed: nothing of it is drawn).</summary>
+    private void SetDesktopShown(bool shown)
+    {
+        var v = shown ? Visibility.Visible : Visibility.Collapsed;
+        TopBarPlate.Visibility = AppTitleBar.Visibility = Toolbar.Visibility = GamesGrid.Visibility = v;
+        if (!shown) { ScrollEdge.Visibility = EmptyState.Visibility = Ambient.Visibility = Visibility.Collapsed; }
+        else { ApplyBackdrop(); UpdateEmptyState(); }
+        if (!shown) SystemBackdrop = null; // the console screen is opaque: no glass to work out under it
+    }
+
+    private void PadStatusTick(object? sender, object e) => RefreshPadStatus();
+
+    private void RefreshPadStatus()
+    {
+        if (_console is null || !_inConsole || _pad is null) return;
+        _console.PadStatus(_pad.Connected, _pad.Connected ? _pad.BatteryLevel() : null);
+    }
+
+    // ---------- IConsoleHost ----------
+
+    public IReadOnlyList<Game> ConsoleGames => _games.Where(g => !g.Hidden).ToList();
+
+    public bool Animate => _animate;
+
+    public bool ConsoleTurbo
+    {
+        get => _consoleTurbo;
+        set
+        {
+            _consoleTurbo = value;
+            SetTurboSwitch(value);
+            if (!value && Turbo.Active) _ = EndTurboAsync(early: false); // off mid game: put everything back now
+        }
+    }
+
+    private int _consolePlays;
+
+    public void PlayFromConsole(Game game)
+    {
+        _consolePlays++;
+        Launch(game);
+    }
+
+    /// <summary>Called when the library changes (a scan, a game played) so console mode can follow.</summary>
+    private void ConsoleGamesChanged()
+    {
+        if (_inConsole) _console?.GamesChanged();
+    }
+
+    /// <summary>A game started from console mode closed: come back to the front, like a console going home.</summary>
+    private async void ConsoleGameClosed()
+    {
+        if (!_inConsole) return;
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var plays = _consolePlays;
+        AppWindow.Show(true);
+        Native.BringToFront(window);
+        // Apps Turbo opened again can take a moment to show up; come back over them once more (unless another
+        // game was started meanwhile).
+        await Task.Delay(2000);
+        if (_inConsole && plays == _consolePlays && !Native.IsInFront(window)) Native.BringToFront(window);
+    }
+}

@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     /// <summary>The toast, once per update, when someone is looking and no other toast is being read.</summary>
     private void AnnounceUpdate()
     {
-        if (!_updateReady || _updateAnnounced || !_windowActive || IsMinimized) return;
+        if (!_updateReady || _updateAnnounced || !_windowActive || IsMinimized || _inConsole) return; // console mode: told on the way back to the desktop
         if (_toastShown)
         {
             _afterToast = AnnounceUpdate; // after the one on screen

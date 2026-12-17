@@ -163,7 +163,9 @@ public static class Turbo
     /// services (Windows asks for permission here, before the game takes the screen). A second game while
     /// Turbo is already on just joins in.
     /// </summary>
-    public static Begun Begin(Game game, string folder)
+    /// <param name="pauseServices">False in console mode: pausing services needs Windows' permission prompt,
+    /// which a controller can't answer. The power plan and the apps still go.</param>
+    public static Begun Begin(Game game, string folder, bool pauseServices = true)
     {
         if (LoadSession() is { } running)
         {
@@ -187,7 +189,9 @@ public static class Turbo
         if (session.PowerTurbo is { } plan && !Native.SetPowerPlan(plan)) session.PowerTurbo = null;
 
         // Only services that are running now; the helper starts again exactly the ones it stopped.
-        var pause = Settings.Services.Where(n => Services.Any(s => s.Name == n) && Native.IsServiceRunning(n)).ToList();
+        var pause = pauseServices
+            ? Settings.Services.Where(n => Services.Any(s => s.Name == n) && Native.IsServiceRunning(n)).ToList()
+            : [];
         var declined = false;
         if (pause.Count > 0)
         {
@@ -319,7 +323,8 @@ public static class Turbo
     /// Puts everything back: the power plan (unless the user picked another one meanwhile), the closed apps,
     /// and, by removing the session, the services (the helper is watching for that).
     /// </summary>
-    public static Ended End()
+    /// <param name="minimized">Console mode: apps come back minimized, so they don't cover the console screen.</param>
+    public static Ended End(bool minimized = false)
     {
         if (LoadSession() is not { } session) return new Ended(false, 0);
         var power = false;
@@ -333,7 +338,11 @@ public static class Turbo
         {
             try
             {
-                Process.Start(new ProcessStartInfo(app) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app) })?.Dispose();
+                Process.Start(new ProcessStartInfo(app)
+                {
+                    UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(app),
+                    WindowStyle = minimized ? ProcessWindowStyle.Minimized : ProcessWindowStyle.Normal,
+                })?.Dispose();
                 reopened++;
             }
             catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }

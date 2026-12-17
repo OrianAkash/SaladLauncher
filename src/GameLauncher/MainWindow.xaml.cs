@@ -80,6 +80,7 @@ public sealed partial class MainWindow : Window
         SetUpAmbient();
         SetUpTopBar();
         SetUpUpdates();
+        SetUpConsole();
 
         // First frame: show whatever the last scan found. No disk walking yet.
         _games = GameLibrary.Sort(GameLibrary.LoadCache());
@@ -176,6 +177,7 @@ public sealed partial class MainWindow : Window
             _games = games;
             RebuildSourceBar();
             ApplyFilter(keepSelection: true);
+            ConsoleGamesChanged();
             _ = Task.Run(() => GameLibrary.SaveCache(games));
             _ = FillArtAsync(askAgain: !quiet); // anything still missing, in the background (Rescan asks Steam afresh)
             // Each cover's colors read ahead, so a click finds them ready (only new pictures are read).
@@ -695,10 +697,12 @@ public sealed partial class MainWindow : Window
             GameLibrary.Launch(game);
             var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
             var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
-            ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
             if (turbo is not null && Turbo.Active) AfterTurboLaunch();
             _games = GameLibrary.Sort(_games);
             _ = Task.Run(() => GameLibrary.SaveCache(_games));
+            // Console mode says so in its own way, and stays where it is behind the game, ready for when it closes.
+            if (_inConsole) return;
+            ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
             if (MinimizeToggle.IsChecked && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
             SearchBox.Text = "";
             ApplyFilter();
@@ -720,7 +724,7 @@ public sealed partial class MainWindow : Window
 
     private void Root_CharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs args)
     {
-        if (SearchBox.FocusState != FocusState.Unfocused || char.IsControl(args.Character)) return;
+        if (_inConsole || SearchBox.FocusState != FocusState.Unfocused || char.IsControl(args.Character)) return;
         if (char.IsWhiteSpace(args.Character) && SearchBox.Text.Length == 0) return; // a Space pressing a button
         OpenSearch(animate: false); // typed: the field is just there, no motion
         SearchBox.Focus(FocusState.Keyboard);
@@ -732,7 +736,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Ctrl+F: the usual Windows way to search, though typing anywhere already does.</summary>
     private void FindAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (_dialogOpen) return;
+        if (_dialogOpen || _inConsole) return;
         OpenSearch(animate: false);
         SearchBox.Focus(FocusState.Keyboard);
         SearchBox.SelectAll();
@@ -743,7 +747,7 @@ public sealed partial class MainWindow : Window
     /// the box's own undo while there is typing to undo.</summary>
     private void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (_dialogOpen || (SearchBox.FocusState != FocusState.Unfocused && SearchBox.CanUndo)) return;
+        if (_dialogOpen || _inConsole || (SearchBox.FocusState != FocusState.Unfocused && SearchBox.CanUndo)) return;
         args.Handled = UndoHide();
     }
 

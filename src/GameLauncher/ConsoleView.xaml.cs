@@ -1,0 +1,521 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using GameLauncher.Models;
+using GameLauncher.Services;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+
+namespace GameLauncher;
+
+/// <summary>What console mode needs from the window around it.</summary>
+internal interface IConsoleHost
+{
+    /// <summary>The games to show (none hidden), most recently played first.</summary>
+    IReadOnlyList<Game> ConsoleGames { get; }
+    void PlayFromConsole(Game game);
+    /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
+    bool ConsoleTurbo { get; set; }
+    void LeaveConsole();
+    /// <summary>Windows' "Animation effects": off means things snap and fade instead of moving.</summary>
+    bool Animate { get; }
+}
+
+/// <summary>
+/// Console mode: a full screen home for playing from the couch with a controller, inspired by game consoles
+/// (an original design: Salad Launcher's own type, glass and colors).
+/// - Home: the games you played last in a row, the focused one lifted under a white ring at the left while the
+///   row slides past it; its art fills the screen, its colors wash the dark under it, and its logo, when you
+///   last played and Play (in its own color) sit at the bottom left.
+/// - Library: every game as covers, one launcher at a time or all, and search with an on screen keyboard.
+/// - Top bar: Home and Library, Search and the quick menu, then Turbo, the controller's battery and the time.
+/// - Quick menu (the Menu button): Turbo, FPS counter, sounds, volume, start with Windows, back to the desktop,
+///   sleep, restart and shut down (those three ask first).
+/// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
+/// keys or the mouse, with a soft click for each move (Services/UiSound.cs). The parts live in
+/// ConsoleView.Home.cs, ConsoleView.Library.cs and ConsoleView.Menu.cs.
+/// </summary>
+public sealed partial class ConsoleView : UserControl
+{
+    private readonly IConsoleHost _host;
+    private readonly Compositor _c;
+
+    /// <summary>Where the highlight is. Overlays (quick menu, the question, the keyboard) take the controller
+    /// while they are open; under them, it is one of the page zones.</summary>
+    private enum Zone { Bar, Shelf, Play, Filters, Grid, Keys, Menu, Ask }
+    private Zone _zone = Zone.Shelf;
+    private bool _library; // the Library page is showing (else Home)
+
+    internal ConsoleView(IConsoleHost host)
+    {
+        _host = host;
+        InitializeComponent();
+        _c = ElementCompositionPreview.GetElementVisual(this).Compositor;
+        SizeChanged += (_, _) => FitDesign();
+        KeyDown += OnKeyDown;
+        CharacterReceived += OnCharacterReceived;
+        Stage.PointerMoved += (_, e) => PointerSeen(e);
+        BuildBar();
+        BuildKeyboard();
+        BuildMenu();
+        PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
+        ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
+        PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
+        Starting.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
+        LibraryShade.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
+        InfoLogo.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+    }
+
+    private bool Animate => _host.Animate;
+
+    // ---------- Showing and leaving ----------
+
+    /// <summary>Console mode opens: the latest games, the highlight on the first, everything fresh.</summary>
+    internal void Enter()
+    {
+        Visibility = Visibility.Visible;
+        FitDesign();
+        _library = false;
+        _searching = false;
+        _query = "";
+        CloseMenu(instant: true);
+        CloseAsk();
+        ShowPage(library: false);
+        BuildShelf(focus: 0, entering: true);
+        _zone = Zone.Shelf;
+        RefreshFocus();
+        RefreshStatus();
+        StartClock();
+        Focus(FocusState.Programmatic);
+
+        // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
+        var stage = ElementCompositionPreview.GetElementVisual(Stage);
+        var fade = _c.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(1, 1, EaseOut);
+        fade.Duration = TimeSpan.FromMilliseconds(260);
+        stage.StartAnimation("Opacity", fade);
+        if (Animate)
+        {
+            Design.CenterPoint = new Vector3((float)Design.Width / 2, 540, 0);
+            var settle = _c.CreateVector3KeyFrameAnimation();
+            settle.InsertKeyFrame(0, new Vector3(1.025f, 1.025f, 1));
+            settle.InsertKeyFrame(1, Vector3.One, EaseOut);
+            settle.Duration = TimeSpan.FromMilliseconds(520);
+            settle.Target = "Scale";
+            Design.StartAnimation(settle);
+        }
+    }
+
+    /// <summary>Back to the desktop: a quick fade, then out of the way (collapsed, so it costs nothing).</summary>
+    internal async Task LeaveAsync()
+    {
+        StopClock();
+        ShowCursor(true);
+        var stage = ElementCompositionPreview.GetElementVisual(Stage);
+        var fade = _c.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, 0, EaseOut);
+        fade.Duration = TimeSpan.FromMilliseconds(160);
+        stage.StartAnimation("Opacity", fade);
+        await Task.Delay(170);
+        Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>The window came back to the front (a game closed) or went behind one.</summary>
+    internal void WindowActive(bool active)
+    {
+        if (!active)
+        {
+            HideStarting();
+            ShowCursor(true);
+            return;
+        }
+        Focus(FocusState.Programmatic);
+        RefreshStatus();
+        // Back from a game: it is the most recent now, so the row starts with it.
+        if (_shelfStale)
+        {
+            _shelfStale = false;
+            BuildShelf(focus: 0, entering: false);
+            if (_zone is Zone.Shelf or Zone.Play) RefreshFocus();
+        }
+    }
+
+    /// <summary>The library changed under console mode (a scan finished, art arrived, a game was played).</summary>
+    internal void GamesChanged()
+    {
+        if (Visibility != Visibility.Visible) return;
+        var focused = FocusedShelfGame;
+        var index = focused is null ? 0 : Math.Max(0, ShelfGames().ToList().IndexOf(focused));
+        BuildShelf(focus: index, entering: false);
+        if (_library) FillLibrary(keep: true);
+        RefreshFocus();
+    }
+
+    /// <summary>The design canvas is 1080 tall and as wide as the screen's shape, so the Viewbox fills the screen exactly.</summary>
+    private void FitDesign()
+    {
+        if (ActualHeight <= 0) return;
+        Design.Width = Math.Max(1440, Math.Round(1080 * ActualWidth / ActualHeight));
+        FitLibrary();
+    }
+
+    // ---------- Input ----------
+
+    /// <summary>A controller press, or a key mapped to one. Overlays first, then the zone the highlight is in.</summary>
+    internal void Handle(Pad pad, bool fromPad = true)
+    {
+        if (fromPad) ShowCursor(false); // the controller is in use: the mouse pointer would only be in the way
+        if (_askOpen) { AskInput(pad); return; }
+        if (_menuOpen) { MenuInput(pad); return; }
+        if (pad == Pad.Menu && !_keysOpen) { OpenMenu(); return; } // on the keyboard, Menu is Done
+        if (_keysOpen) { KeysInput(pad); return; }
+
+        switch (pad)
+        {
+            // In the library the bumpers step through the launchers; elsewhere they (and the triggers) switch pages.
+            case Pad.LB or Pad.RB when _library && !_searching && _zone is Zone.Grid or Zone.Filters:
+                StepFilter(pad == Pad.LB ? -1 : 1);
+                return;
+            case Pad.LB or Pad.LT: GoHome(); return;
+            case Pad.RB or Pad.RT: GoLibrary(); return;
+            case Pad.Y: OpenSearch(); return;
+            case Pad.View: if (_library) GoHome(); else GoLibrary(); return;
+        }
+
+        switch (_zone)
+        {
+            case Zone.Bar: BarInput(pad); break;
+            case Zone.Shelf: ShelfInput(pad); break;
+            case Zone.Play: PlayInput(pad); break;
+            case Zone.Filters: FiltersInput(pad); break;
+            case Zone.Grid: GridInput(pad); break;
+        }
+    }
+
+    private void OnKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // Controllers are read directly (Services/Gamepad.cs); if Windows also sends them as keys, ignore those.
+        if (e.Key is >= VirtualKey.GamepadA and <= VirtualKey.GamepadRightThumbstickLeft) { e.Handled = true; return; }
+        Pad? pad = e.Key switch
+        {
+            VirtualKey.Up => Pad.Up,
+            VirtualKey.Down => Pad.Down,
+            VirtualKey.Left => Pad.Left,
+            VirtualKey.Right => Pad.Right,
+            VirtualKey.Enter => Pad.A,
+            VirtualKey.Space when !(_searching && (_keysOpen || _query.Length > 0)) => Pad.A,
+            VirtualKey.Escape => Pad.B,
+            VirtualKey.Back when !_searching => Pad.B,
+            VirtualKey.PageUp => Pad.LB,
+            VirtualKey.PageDown => Pad.RB,
+            VirtualKey.Application or VirtualKey.F10 => Pad.Menu,
+            // Tests drive the buttons only a controller has from the keyboard (F11 is the window's: in and out).
+            VirtualKey.F1 when TestKeys => Pad.X,
+            VirtualKey.F2 when TestKeys => Pad.Y,
+            VirtualKey.F3 when TestKeys => Pad.View,
+            VirtualKey.F4 when TestKeys => Pad.LT,
+            VirtualKey.F6 when TestKeys => Pad.RT,
+            _ => null,
+        };
+        if (e.Key == VirtualKey.Back && _searching) { TypeKey("\b"); e.Handled = true; return; }
+        if (pad is { } p)
+        {
+            Handle(p, fromPad: false);
+            e.Handled = true;
+        }
+    }
+
+    private static readonly bool TestKeys = Environment.GetEnvironmentVariable("GAMELAUNCHER_PADKEYS") == "1";
+
+    /// <summary>Typing on a keyboard searches, like the desktop.</summary>
+    private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (_askOpen || _menuOpen || char.IsControl(e.Character)) return;
+        if (e.Character == ' ' && !(_searching && (_keysOpen || _query.Length > 0))) return; // Space pressed a thing
+        if (!_searching) OpenSearch(showKeys: false);
+        TypeKey(e.Character.ToString());
+    }
+
+    // ---------- The mouse pointer ----------
+
+    [LibraryImport("user32.dll", EntryPoint = "ShowCursor")]
+    private static partial int ShowCursorNative([MarshalAs(UnmanagedType.Bool)] bool show);
+
+    private bool _cursorHidden;
+    private Windows.Foundation.Point _lastPointer;
+
+    /// <summary>The pointer hides while the controller is used and comes back as soon as the mouse moves.</summary>
+    private void ShowCursor(bool show)
+    {
+        if (show != _cursorHidden) return;
+        _cursorHidden = !show;
+        ShowCursorNative(show);
+    }
+
+    private void PointerSeen(PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(Stage).Position;
+        var moved = Math.Abs(p.X - _lastPointer.X) + Math.Abs(p.Y - _lastPointer.Y) > 3;
+        _lastPointer = p;
+        if (moved) ShowCursor(true);
+    }
+
+    // ---------- Pages ----------
+
+    private void GoHome()
+    {
+        if (!_library) { if (_zone != Zone.Shelf) { _zone = Zone.Shelf; RefreshFocus(); UiSound.Play(UiSound.Kind.Move); } return; }
+        CloseKeys();
+        _searching = false;
+        _query = "";
+        ShowPage(library: false);
+        _zone = Zone.Shelf;
+        RefreshFocus();
+        UiSound.Play(UiSound.Kind.Back);
+    }
+
+    private void GoLibrary()
+    {
+        if (_library) return;
+        ShowPage(library: true);
+        FillLibrary(keep: false);
+        _zone = _libraryGames.Count > 0 ? Zone.Grid : Zone.Filters;
+        RefreshFocus();
+        UiSound.Play(UiSound.Kind.Accept);
+    }
+
+    private void ShowPage(bool library)
+    {
+        _library = library;
+        HomePage.Visibility = library ? Visibility.Collapsed : Visibility.Visible;
+        LibraryPage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LibraryShade.Opacity = library ? 1 : 0;
+        RefreshTabs();
+    }
+
+    /// <summary>Puts the white highlight where <see cref="_zone"/> says, and takes it off everything else.</summary>
+    private void RefreshFocus()
+    {
+        ShelfRing.Opacity = _zone == Zone.Shelf && !_library ? 1 : 0;
+        PlayRing.Opacity = _zone == Zone.Play ? 1 : 0;
+        RefreshBar();
+        RefreshFilters();
+        if (_zone != Zone.Grid && LibraryGrid.SelectedIndex >= 0)
+        {
+            _gridIndex = LibraryGrid.SelectedIndex;
+            _settingGrid = true;
+            LibraryGrid.SelectedIndex = -1;
+            _settingGrid = false;
+        }
+        else if (_zone == Zone.Grid) SelectGrid(_gridIndex);
+    }
+
+    // ---------- Top bar ----------
+
+    private enum BarItem { Home, Library, Search, Menu }
+    private static readonly BarItem[] BarOrder = [BarItem.Home, BarItem.Library, BarItem.Search, BarItem.Menu];
+    private readonly Dictionary<BarItem, Border> _barParts = [];
+    private int _barIndex;
+
+    private void BuildBar()
+    {
+        foreach (var (item, text) in new[] { (BarItem.Home, "Home"), (BarItem.Library, "Library") })
+        {
+            var label = new TextBlock
+            {
+                Text = text, FontSize = 25, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontStretch = Windows.UI.Text.FontStretch.SemiCondensed, TextLineBounds = TextLineBounds.Tight,
+                VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
+            };
+            var tab = new Border { Child = label, Padding = new Thickness(22, 0, 22, 0), Height = 52, CornerRadius = new CornerRadius(26) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tab, text);
+            Clickable(tab, () => { _zone = Zone.Bar; _barIndex = Array.IndexOf(BarOrder, item); ActivateBar(); });
+            Tabs.Children.Add(tab);
+            _barParts[item] = tab;
+        }
+        foreach (var (item, glyph, name) in new[] { (BarItem.Search, "", "Search"), (BarItem.Menu, "", "Quick menu") })
+        {
+            var button = new Border
+            {
+                Width = 52, Height = 52, CornerRadius = new CornerRadius(26),
+                Child = new FontIcon { Glyph = glyph, FontSize = 21, IsTextScaleFactorEnabled = false },
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
+            Clickable(button, () => { _barIndex = Array.IndexOf(BarOrder, item); ActivateBar(); });
+            BarButtons.Children.Add(button);
+            _barParts[item] = button;
+        }
+        RefreshBar();
+    }
+
+    private void RefreshTabs() => RefreshBar();
+
+    private void RefreshBar()
+    {
+        foreach (var (item, part) in _barParts)
+        {
+            var focused = _zone == Zone.Bar && BarOrder[_barIndex] == item;
+            var current = (item == BarItem.Home && !_library) || (item == BarItem.Library && _library);
+            var tab = item is BarItem.Home or BarItem.Library;
+            part.Background = focused ? White : tab ? Clear : Glass;
+            var ink = focused ? Ink : White;
+            if (part.Child is TextBlock t) { t.Foreground = ink; t.Opacity = focused || current ? 1 : 0.55; }
+            if (part.Child is FontIcon f) f.Foreground = ink;
+        }
+    }
+
+    private void BarInput(Pad pad)
+    {
+        switch (pad)
+        {
+            case Pad.Left: MoveBar(-1); break;
+            case Pad.Right: MoveBar(1); break;
+            case Pad.B when _searching: CloseSearch(); break;
+            case Pad.Down when _searching && _libraryGames.Count == 0: OpenKeys(); break; // nothing found: type again
+            case Pad.Down or Pad.B:
+                _zone = !_library ? Zone.Shelf : _libraryGames.Count > 0 ? Zone.Grid : Zone.Filters;
+                RefreshFocus();
+                UiSound.Play(pad == Pad.B ? UiSound.Kind.Back : UiSound.Kind.Move);
+                break;
+            case Pad.A: ActivateBar(); break;
+        }
+    }
+
+    private void MoveBar(int step)
+    {
+        var next = _barIndex + step;
+        if (next < 0 || next >= BarOrder.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
+        _barIndex = next;
+        RefreshBar();
+        UiSound.Play(UiSound.Kind.Move);
+    }
+
+    private void ActivateBar()
+    {
+        switch (BarOrder[_barIndex])
+        {
+            case BarItem.Home: GoHome(); _zone = Zone.Bar; RefreshFocus(); break;
+            case BarItem.Library: GoLibrary(); _zone = Zone.Bar; RefreshFocus(); break;
+            case BarItem.Search: OpenSearch(); break;
+            case BarItem.Menu: OpenMenu(); break;
+        }
+    }
+
+    // ---------- Status: Turbo, the controller, the clock ----------
+
+    private DispatcherTimer? _clock;
+    private int? _shownBattery = -1;
+    private bool _shownPad;
+
+    /// <summary>The controller came or went (from the window's reader), with its battery if it has one.</summary>
+    internal void PadStatus(bool connected, int? battery)
+    {
+        if (connected == _shownPad && battery == _shownBattery) return;
+        (_shownPad, _shownBattery) = (connected, battery);
+        PadMark.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        PadBattery.Visibility = battery is null ? Visibility.Collapsed : Visibility.Visible;
+        // Fluent battery glyphs: empty, a quarter, a half and full (Windows' own battery icons)
+        PadBattery.Glyph = battery switch { 0 => "", 1 => "", 2 => "", _ => "" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PadMark,
+            battery switch { null => "Controller connected", 0 => "Controller battery empty", 1 => "Controller battery low", 2 => "Controller battery half", _ => "Controller battery full" });
+    }
+
+    private void RefreshStatus()
+    {
+        var on = _host.ConsoleTurbo;
+        TurboMarkTrack.Background = on ? TurboGreen : Glass;
+        TurboMarkTrack.BorderBrush = on ? Clear : Glass;
+        TurboMarkKnob.Background = on ? KnobOn : KnobOff;
+        TurboMarkGlyph.Foreground = on ? TurboInk : White;
+        TurboMarkKnob.Margin = new Thickness(on ? 23 : 3, 0, 0, 0);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TurboMark, on ? "Turbo on" : "Turbo off");
+    }
+
+    private void StartClock()
+    {
+        Tick();
+        _clock ??= new DispatcherTimer();
+        _clock.Tick -= ClockTick;
+        _clock.Tick += ClockTick;
+        // On the minute, then every minute.
+        _clock.Interval = TimeSpan.FromSeconds(60 - DateTime.Now.Second + 0.05);
+        _clock.Start();
+    }
+
+    private void ClockTick(object? sender, object e)
+    {
+        Tick();
+        _clock!.Interval = TimeSpan.FromSeconds(60 - DateTime.Now.Second + 0.05);
+    }
+
+    private void StopClock() => _clock?.Stop();
+
+    private void Tick()
+    {
+        var now = DateTime.Now;
+        Clock.Text = TimeText(now);
+        MenuClock.Text = Clock.Text;
+        MenuDate.Text = now.ToString("dddd d MMMM", System.Globalization.CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>The time the way Windows shows it here, without the dots some languages put in am and pm.</summary>
+    private static string TimeText(DateTime t) =>
+        t.ToString(System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern, System.Globalization.CultureInfo.CurrentCulture)
+         .Replace(".", "");
+
+    // ---------- Shared bits ----------
+
+    private static readonly SolidColorBrush White = new(Microsoft.UI.Colors.White);
+    private static readonly SolidColorBrush Ink = new(Windows.UI.Color.FromArgb(0xFF, 0x10, 0x12, 0x16));
+    private static readonly SolidColorBrush Glass = new(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlassHover = new(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
+    private static readonly SolidColorBrush KnobOff = new(Windows.UI.Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush KnobOn = new(Windows.UI.Color.FromArgb(0xFF, 0xF4, 0xF6, 0xF8));
+    private static readonly SolidColorBrush TurboInk = new(Windows.UI.Color.FromArgb(0xFF, 0x0C, 0x1A, 0x11));
+    private static readonly LinearGradientBrush TurboGreen = new()
+    {
+        StartPoint = new(0, 0), EndPoint = new(0, 1),
+        GradientStops =
+        {
+            new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(0xFF, 0x2C, 0xC2, 0x69) },
+            new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0xFF, 0x1E, 0x9F, 0x55) },
+        },
+    };
+
+    private CompositionEasingFunction? _easeOut;
+    /// <summary>A strong ease out: quick to answer, gentle to land.</summary>
+    private CompositionEasingFunction EaseOut => _easeOut ??= _c.CreateCubicBezierEasingFunction(new(0.23f, 1f), new(0.32f, 1f));
+
+    /// <summary>Mouse and touch: a press on the part does what A would there. The mouse moves the highlight
+    /// to it, so both stay in step.</summary>
+    private void Clickable(FrameworkElement part, Action act)
+    {
+        part.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            act();
+            Focus(FocusState.Programmatic);
+        };
+        part.PointerEntered += (_, _) => { if (part is Border { Background: var b } border && ReferenceEquals(b, Glass)) border.Background = GlassHover; };
+        part.PointerExited += (_, _) => { if (part is Border { Background: var b } border && ReferenceEquals(b, GlassHover)) border.Background = Glass; };
+    }
+
+    /// <summary>A quick squeeze and release, the controller's version of pressing a button.</summary>
+    private void Pulse(UIElement element)
+    {
+        if (!Animate) return;
+        var press = _c.CreateVector3KeyFrameAnimation();
+        press.InsertKeyFrame(0.35f, new Vector3(0.95f, 0.95f, 1), EaseOut);
+        press.InsertKeyFrame(1, Vector3.One, EaseOut);
+        press.Duration = TimeSpan.FromMilliseconds(220);
+        press.Target = "Scale";
+        element.StartAnimation(press);
+    }
+}

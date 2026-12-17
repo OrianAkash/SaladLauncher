@@ -12,6 +12,8 @@
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Modifiers="Control" Key="F" Invoked="FindAccelerator_Invoked" />
             <KeyboardAccelerator Modifiers="Control" Key="Z" Invoked="UndoAccelerator_Invoked" />
+            <!-- Console mode in and out (MainWindow.Console.cs) -->
+            <KeyboardAccelerator Key="F11" Invoked="ConsoleAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
         <Grid.Resources>
             <ResourceDictionary>
@@ -510,6 +512,12 @@
                         </Grid>
                         <TextBlock x:Name="RescanLabel" Text="Rescan" TextLineBounds="Tight" VerticalAlignment="Center" />
                     </StackPanel>
+                </Button>
+                <!-- Console mode: full screen, for a controller and a couch (ConsoleView). Also F11, or Menu on a controller. -->
+                <Button x:Name="ConsoleButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
+                        CornerRadius="17" Click="ConsoleButton_Click" ToolTipService.ToolTip="Console mode (F11)"
+                        AutomationProperties.Name="Console mode">
+                    <FontIcon Glyph="&#xE7F4;" FontSize="14" />
                 </Button>
                 <Button x:Name="SettingsButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
                         CornerRadius="17" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">

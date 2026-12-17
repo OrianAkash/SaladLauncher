@@ -279,7 +279,9 @@ public sealed partial class MainWindow
         if (Turbo.GameFolder(game) is not { } folder)
             return (new Turbo.Begun(false, 0, false), "Turbo can't tell when this game closes, so it stays off this time");
         // Off the UI thread: Windows' permission prompt waits for the user.
-        var begun = await Task.Run(() => Turbo.Begin(game, folder));
+        // Console mode: no services, since pausing them brings up Windows' permission prompt and a controller can't answer it.
+        var services = !_inConsole;
+        var begun = await Task.Run(() => Turbo.Begin(game, folder, services));
         return (begun, begun.ServicesDeclined ? "Turbo is on, Windows services stay as they are" : "Turbo is on until the game closes");
     }
 
@@ -303,7 +305,9 @@ public sealed partial class MainWindow
         try { ran = await Task.Run(() => Turbo.WaitForGameToCloseAsync(cancel), cancel); }
         catch (OperationCanceledException) { return; }
         if (!Turbo.Active) return; // already put back (switched off)
-        var ended = await Task.Run(Turbo.End);
+        var console = _inConsole;
+        var ended = await Task.Run(() => Turbo.End(minimized: console));
+        if (_inConsole) { ConsoleGameClosed(); return; } // home again, no need to say so
         ShowToast("Turbo finished",
                   !ran ? "The game didn't start, so everything is back"
                   : ended.AppsReopened > 0 ? $"Everything is back, and {Game.Plural(ended.AppsReopened, "app")} opened again"
@@ -314,7 +318,8 @@ public sealed partial class MainWindow
     private async Task EndTurboAsync(bool early)
     {
         _turboWatch?.Cancel();
-        var ended = await Task.Run(Turbo.End);
+        var console = _inConsole;
+        var ended = await Task.Run(() => Turbo.End(minimized: console));
         if (early)
             ShowToast("Turbo off", ended.AppsReopened > 0
                 ? $"Everything is back, and {Game.Plural(ended.AppsReopened, "app")} opened again"

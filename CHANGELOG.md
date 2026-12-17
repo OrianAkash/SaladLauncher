@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Console mode: a full screen home for playing with a controller, opened with the console button, F11 or the controller's Menu button. Your latest games in a row over their art, the whole library with launcher filters, search with an on screen keyboard, and a quick menu with Turbo, the FPS counter, sounds, volume, Start with Windows, Sleep, Restart and Shut down. Turbo is on for every game started there (without pausing services, so no permission prompt), and console mode comes back to the front when the game closes.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added
