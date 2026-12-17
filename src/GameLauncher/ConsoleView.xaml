@@ -46,13 +46,29 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- The lower part of the art melts into the stage color, eased so no edge shows. -->
+        <LinearGradientBrush x:Key="ArtFade" StartPoint="0.5,0" EndPoint="0.5,1">
+            <GradientStop Offset="0.42" Color="#0008090C" />
+            <GradientStop Offset="0.58" Color="#2608090C" />
+            <GradientStop Offset="0.72" Color="#7308090C" />
+            <GradientStop Offset="0.86" Color="#C708090C" />
+            <GradientStop Offset="1" Color="#FF08090C" />
+        </LinearGradientBrush>
     </UserControl.Resources>
 
     <Grid x:Name="Stage" Background="#FF08090C">
-        <!-- Behind everything: the focused game's art at the screen's own size. -->
-        <Grid x:Name="ArtLayer" IsHitTestVisible="False">
-            <Image x:Name="ArtA" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
-            <Image x:Name="ArtB" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+        <!-- Behind everything: the focused game's art across the full width. Store banners are much wider than
+             a screen, so they sit at the top at their own shape (never cropped or blown up to fill the height)
+             and fade into the dark below; art as tall as the screen fills it (ConsoleView.Home.cs). -->
+        <Grid x:Name="ArtLayer" IsHitTestVisible="False" SizeChanged="ArtLayer_SizeChanged">
+            <Grid x:Name="ArtFrameA" VerticalAlignment="Top" Opacity="0">
+                <Image x:Name="ArtA" Stretch="Uniform" />
+                <Rectangle Fill="{StaticResource ArtFade}" />
+            </Grid>
+            <Grid x:Name="ArtFrameB" VerticalAlignment="Top" Opacity="0">
+                <Image x:Name="ArtB" Stretch="Uniform" />
+                <Rectangle Fill="{StaticResource ArtFade}" />
+            </Grid>
         </Grid>
         <!-- Shade so text reads on any art: from the left (where the game's name sits), from the bottom, and a
              little from the top (the bar). Eased stops, so no gradient edge ever shows. -->

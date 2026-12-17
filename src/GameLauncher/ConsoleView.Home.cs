@@ -339,7 +339,7 @@ public sealed partial class ConsoleView
     }
 
     // ---------- Art: the focused game's banner across the screen ----------
-    // Decoded at the screen's own height (sharp on a TV, and no bigger than that), a few kept for going back and
+    // Decoded at the screen's width (sharp on a TV, and no bigger than that), a few kept for going back and
     // forth. While the row is moving quickly only the game you stop on is loaded, then it fades in over the last
     // one and settles from a touch larger, like a camera finishing a push in.
 
@@ -370,23 +370,23 @@ public sealed partial class ConsoleView
         var path = _artNext?.HeroPath;
         if (path == _artPath) return;
         _artPath = path;
-        ArtA.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
-        ArtB.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        ArtFrameA.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        ArtFrameB.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
         if (path is null)
         {
-            ArtA.Opacity = ArtB.Opacity = 0;
+            ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
             _artFront = null;
             return;
         }
         var incoming = ReferenceEquals(_artFront, ArtA) ? ArtB : ArtA;
-        var outgoing = ReferenceEquals(incoming, ArtA) ? ArtB : ArtA;
+        var frame = FrameOf(incoming);
         var bitmap = ArtBitmap(path);
         incoming.ImageOpened -= Art_ImageOpened;
-        incoming.OpacityTransition = null;
-        incoming.Opacity = 0;
-        incoming.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
-        Canvas.SetZIndex(incoming, 1);
-        Canvas.SetZIndex(outgoing, 0);
+        frame.OpacityTransition = null;
+        frame.Opacity = 0;
+        frame.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        Canvas.SetZIndex(frame, 1);
+        Canvas.SetZIndex(FrameOf(ReferenceEquals(incoming, ArtA) ? ArtB : ArtA), 0);
         incoming.Source = bitmap;
         _artFront = incoming;
         if (bitmap.PixelWidth > 0) Reveal(incoming);
@@ -398,20 +398,45 @@ public sealed partial class ConsoleView
         if (sender is Image image && ReferenceEquals(image, _artFront)) Reveal(image);
     }
 
+    private Grid FrameOf(Image image) => ReferenceEquals(image, ArtA) ? ArtFrameA : ArtFrameB;
+
+    private void ArtLayer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        Fit(ArtA);
+        Fit(ArtB);
+    }
+
     private void Reveal(Image image)
     {
-        image.Opacity = 1;
-        var other = ReferenceEquals(image, ArtA) ? ArtB : ArtA;
-        other.Opacity = 0; // under the new one, so the two never show a dark dip between them
+        var height = Fit(image);
+        var frame = FrameOf(image);
+        frame.Opacity = 1;
+        FrameOf(ReferenceEquals(image, ArtA) ? ArtB : ArtA).Opacity = 0; // under the new one: no dark dip between them
         if (!Animate) return;
-        image.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)ArtLayer.ActualHeight / 2, 0);
-        image.Scale = Vector3.One;
+        frame.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)height / 2, 0);
+        frame.Scale = Vector3.One;
         var settle = _c.CreateVector3KeyFrameAnimation();
         settle.InsertKeyFrame(0, new Vector3(1.04f, 1.04f, 1));
         settle.InsertKeyFrame(1, Vector3.One, EaseOut);
         settle.Duration = TimeSpan.FromMilliseconds(1600);
         settle.Target = "Scale";
-        image.StartAnimation(settle);
+        frame.StartAnimation(settle);
+    }
+
+    /// <summary>
+    /// Art wider than the screen (a store banner, about 3 to 1) spans the width at its own shape, at the top,
+    /// fading out below: filling the height would blow it up past its pixels and cut most of it away. Art as
+    /// tall as the screen or taller fills it. Returns the art's height on screen.
+    /// </summary>
+    private double Fit(Image image)
+    {
+        double width = ArtLayer.ActualWidth, height = ArtLayer.ActualHeight;
+        if (image.Source is not BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } bitmap || width <= 0 || height <= 0)
+            return height;
+        var wide = bitmap.PixelWidth * height >= bitmap.PixelHeight * width;
+        image.Stretch = wide ? Stretch.Uniform : Stretch.UniformToFill;
+        FrameOf(image).VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        return wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
     }
 
     private BitmapImage ArtBitmap(string path)
@@ -422,8 +447,9 @@ public sealed partial class ConsoleView
             _artOrder.AddFirst(path);
             return known;
         }
-        var height = (int)Math.Ceiling(Math.Max(ActualHeight, 720) * (XamlRoot?.RasterizationScale ?? 1));
-        var bitmap = new BitmapImage { DecodePixelHeight = height, UriSource = new Uri(path) };
+        // Decoded at the screen's width, which is the size it is shown at either way.
+        var width = (int)Math.Ceiling(Math.Max(ActualWidth, 1280) * (XamlRoot?.RasterizationScale ?? 1));
+        var bitmap = new BitmapImage { DecodePixelWidth = width, UriSource = new Uri(path) };
         _art[path] = bitmap;
         _artOrder.AddFirst(path);
         while (_artOrder.Count > 5)
