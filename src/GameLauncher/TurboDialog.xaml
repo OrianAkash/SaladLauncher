@@ -74,6 +74,10 @@
         <StackPanel x:Name="ServiceGroup" Style="{StaticResource Group}" />
         <TextBlock Text="Windows asks for permission first" Style="{StaticResource GroupNote}" />
 
+        <TextBlock Text="Slow down while playing" Style="{StaticResource GroupHeader}" />
+        <StackPanel x:Name="SlowGroup" Style="{StaticResource Group}" />
+        <TextBlock Text="Music, voice chat and the app you switch to stay fast" Style="{StaticResource GroupNote}" />
+
         <TextBlock Text="Close while playing" Style="{StaticResource GroupHeader}" />
         <StackPanel Style="{StaticResource Group}">
             <StackPanel x:Name="AppGroup" />

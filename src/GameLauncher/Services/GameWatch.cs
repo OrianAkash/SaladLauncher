@@ -9,7 +9,8 @@ namespace GameLauncher.Services;
 /// the last sign of the game, or up to fifteen while a store launcher that opened for it is up (signing in or
 /// updating). Once playing, a few quiet checks in a row mean the game closed.
 /// </summary>
-public sealed class GameWatch(DateTime start, int quietChecksToEnd, TimeSpan slack)
+/// <param name="playing">The game was already playing when this watch took over (the launcher's guard).</param>
+public sealed class GameWatch(DateTime start, int quietChecksToEnd, TimeSpan slack, bool playing = false)
 {
     public static readonly TimeSpan Settles = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan WaitForGame = TimeSpan.FromMinutes(5);
@@ -20,7 +21,7 @@ public sealed class GameWatch(DateTime start, int quietChecksToEnd, TimeSpan sla
     private DateTime? _runningSince;
     private DateTime _lastSign = start;
     private bool _seen;
-    private bool _playing;
+    private bool _playing = playing;
     private int _quiet;
 
     public State Last { get; private set; } = State.Starting;

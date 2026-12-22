@@ -49,7 +49,7 @@ Full screen, for playing from the couch with a controller. Open it with the cons
 
 ### Turbo
 
-The switch in the top bar, off by default. While a game you started here is running, Turbo switches to the High performance power plan, pauses a few Windows background tasks like search indexing, and closes apps you choose, like your browser. When the game closes, everything goes back the way it was. Pick what it does in **Turbo settings** in the gear menu. Pausing the background tasks needs admin permission, so Windows asks as the game starts; say No and the game still starts.
+The switch in the top bar, off by default. While a game you started here is running, Turbo switches to the High performance power plan, pauses a few Windows background tasks like search indexing, closes apps you choose, like your browser, and slows down the other open apps so the game goes first. When the game closes, everything goes back the way it was, even if you closed the launcher meanwhile. Pick what it does in **Turbo settings** in the gear menu. Pausing the background tasks needs admin permission, so Windows asks as the game starts; say No and the game still starts.
 
 ### FPS counter
 

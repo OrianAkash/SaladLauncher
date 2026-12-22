@@ -165,6 +165,15 @@ internal static unsafe partial class Native
 
     public static bool IsInFront(nint window) => GetForegroundWindow() == window;
 
+    /// <summary>The process that owns the window in front, 0 if there is none.</summary>
+    public static int FrontProcess()
+    {
+        var front = GetForegroundWindow();
+        if (front == 0) return 0;
+        GetWindowThreadProcessId(front, out var pid);
+        return pid;
+    }
+
     /// <summary>Asks a window to close, exactly like clicking its X: the app can still ask to save.</summary>
     public static void AskToClose(nint window) => PostMessage(window, WmClose, 0, 0);
 
@@ -237,22 +246,29 @@ internal static unsafe partial class Native
     private static partial bool CloseServiceHandle(nint handle);
 
     private const uint ScManagerConnect = 1, ServiceQueryStatus = 4, ServiceStart = 0x10, ServiceStop = 0x20;
-    private const uint StateStopped = 1, StateRunning = 4, ControlStop = 1;
+    private const uint StateStopped = 1, StateStopPending = 3, StateRunning = 4, ControlStop = 1;
 
     /// <summary>Whether a service is running. Anyone may ask; no admin rights needed.</summary>
     public static bool IsServiceRunning(string name) => WithService(name, ServiceQueryStatus,
         s => QueryServiceStatus(s, out var st) && st.CurrentState == StateRunning);
 
-    /// <summary>Stops a running service and waits for it (admin only). False if it didn't stop.</summary>
+    /// <summary>Stops a running service and waits for it (admin only). False if Windows refused. True even if it is
+    /// still busy stopping after the wait: it will stop, so it has to be started again later all the same.</summary>
     public static bool StopService(string name) => WithService(name, ServiceQueryStatus | ServiceStop, s =>
     {
         if (!ControlService(s, ControlStop, out _)) return false; // e.g. another running service needs it
-        return WaitFor(s, StateStopped);
+        WaitFor(s, StateStopped);
+        return true;
     });
 
-    /// <summary>Starts a service again (admin only).</summary>
-    public static bool StartServiceAgain(string name) => WithService(name, ServiceQueryStatus | ServiceStart, s =>
-        (StartService(s, 0, 0) || (QueryServiceStatus(s, out var st) && st.CurrentState == StateRunning)) && WaitFor(s, StateRunning));
+    /// <summary>Starts a service again (admin only). One that is still stopping is waited for first, unless
+    /// <paramref name="wait"/> is off: then it is only asked to start.</summary>
+    public static bool StartServiceAgain(string name, bool wait = true) => WithService(name, ServiceQueryStatus | ServiceStart, s =>
+    {
+        if (wait && QueryServiceStatus(s, out var now) && now.CurrentState == StateStopPending) WaitFor(s, StateStopped);
+        var asked = StartService(s, 0, 0);
+        return wait ? WaitFor(s, StateRunning) : asked;
+    });
 
     private static bool WaitFor(nint service, uint state)
     {

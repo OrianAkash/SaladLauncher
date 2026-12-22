@@ -10,8 +10,8 @@ namespace GameLauncher;
 
 /// <summary>
 /// The Turbo switch (see Services/Turbo.cs): off by default and remembered. With it on, Play first readies
-/// the PC (Windows may ask for permission to pause services), starts the game, closes the picked apps, and
-/// then follows the game until it closes to put everything back. Turning it off mid game puts everything
+/// the PC (Windows may ask for permission to pause services), starts the game, closes the picked apps, slows
+/// down the other ones, and then follows the game until it closes to put everything back. Turning it off mid game puts everything
 /// back at once.
 /// </summary>
 public sealed partial class MainWindow
@@ -285,10 +285,10 @@ public sealed partial class MainWindow
         return (begun, begun.ServicesDeclined ? "Turbo is on, Windows services stay as they are" : "Turbo is on until the game closes");
     }
 
-    /// <summary>Once the game is starting: close the picked apps, then follow the game.</summary>
+    /// <summary>Once the game is starting: close the picked apps, slow the others, then follow the game.</summary>
     private void AfterTurboLaunch()
     {
-        _ = Task.Run(Turbo.CloseAppsAsync);
+        _ = Task.Run(Turbo.MakeRoomAsync);
         WatchTurbo();
     }
 

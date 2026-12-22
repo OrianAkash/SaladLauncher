@@ -7,6 +7,15 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 ### Added
 
 - Console mode: a full screen home for playing with a controller, opened with the console button, F11 or the controller's Menu button. Your latest games in a row over their art, the whole library with launcher filters, search with an on screen keyboard, and a quick menu with Turbo, the FPS counter, sounds, volume, Start with Windows, Sleep, Restart and Shut down. Turbo is on for every game started there (without pausing services, so no permission prompt), and console mode comes back to the front when the game closes.
+- Turbo slows down the other apps you have open while a game runs, so the game goes first when the CPU is busy. Music, voice chat and any app you switch to keep their full speed, no permission is needed, and it works in console mode too. It has its own switch in Turbo settings.
+- With the FPS counter on, `launcher.log` notes each game's average FPS and 1% low when it closes, and whether Turbo was on.
+
+### Fixed
+
+- Closing the launcher while a game runs no longer leaves Turbo's changes in place until the launcher is opened again: a small guard puts everything back when the game closes.
+- Shutting down or signing out mid game puts the power plan and the paused services back first. With Windows' Fast Startup, services paused then could stay stopped.
+- A Windows service that takes long to pause is now always started again.
+- Opening the launcher again mid game no longer keeps Turbo on for five minutes after the game closes.
 
 ## [1.1.0] - 2026-12-16
 

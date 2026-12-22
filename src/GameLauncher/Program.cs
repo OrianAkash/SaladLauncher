@@ -2,7 +2,8 @@ namespace GameLauncher;
 
 /// <summary>
 /// Starts the launcher (Salad Launcher), or with --turbo-services only the Turbo services helper (Services/Turbo.cs), which
-/// runs with admin rights, has no window and never loads the UI. --fps-access is the same kind of helper for the FPS
+/// runs with admin rights, has no window and never loads the UI. --turbo-guard is the same without admin rights: it puts
+/// everything back if the launcher goes away mid game. --fps-access is the same kind of helper for the FPS
 /// counter (Services/FrameRate.cs): it adds the user to Performance Log Users and exits. Otherwise the same as the Main that the
 /// XAML compiler would generate.
 /// </summary>
@@ -13,6 +14,8 @@ public static class Program
     {
         if (args.Length >= 2 && args[0] == "--turbo-services")
             return Services.Turbo.RunServicesHelper(args[1], dryRun: args.Contains("--dry-run"));
+        if (args.Length >= 2 && args[0] == "--turbo-guard" && int.TryParse(args[1], out var launcher))
+            return Services.Turbo.RunGuard(launcher);
         if (args.Length >= 2 && args[0] == "--fps-access")
             return Services.FrameRate.RunAccessHelper(args[1]);
 

@@ -17,17 +17,20 @@ namespace GameLauncher.Services;
 /// - Apps: only the ones the user picked, closed like clicking X (an app with unsaved work asks, and then
 ///   stays open), and opened again afterwards. Launchers, voice chat, security, drivers, anti cheat, Claude
 ///   and Windows itself can't be picked.
+/// - The other open apps: slowed down so the game goes first (see OtherApps).
 /// The game is followed by its install folder (see GameWatch: a game that hands over to a store launcher while it
-/// starts isn't taken as closed): Turbo ends once nothing from that folder has run for a few seconds. What to put back is written down first (turbo-session.json), so if the launcher crashes it is
-/// put right the next time the launcher starts.
+/// starts isn't taken as closed): Turbo ends once nothing from that folder has run for a few seconds.
+/// Putting everything back never depends on the launcher alone. What to put back is written down before it is
+/// changed (turbo-session.json), and a second small copy of this program (--turbo-guard, no window) stands by: if
+/// the launcher is closed, updated, ended or crashes while the game runs, the guard follows the game to its end and
+/// puts everything back. Both helpers also put things back when the user shuts down or signs out mid game: Windows'
+/// Fast Startup keeps stopped services stopped and the power plan switched over a normal shut down.
 /// </summary>
 public static class Turbo
 {
-    private static readonly string DataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
-    private static readonly string SettingsFile = Path.Combine(DataDir, "turbo.json");
-    private static readonly string SessionFile = Path.Combine(DataDir, "turbo-session.json");
-    private static readonly string LogFile = Path.Combine(DataDir, "turbo.log");
+    private static readonly string SettingsFile = Path.Combine(App.DataDir, "turbo.json");
+    private static readonly string SessionFile = Path.Combine(App.DataDir, "turbo-session.json");
+    private static readonly string LogFile = Path.Combine(App.DataDir, "turbo.log");
 
     private const int QuietChecksToEnd = 3; // 2 s apart: a game that restarts itself isn't taken as closed
 
@@ -84,7 +87,7 @@ public static class Turbo
         "gamelauncher", "claude",
         "steam", "steamwebhelper", "steamservice", "epicgameslauncher", "epicwebhelper", "eadesktop", "eabackgroundservice",
         "origin", "galaxyclient", "galaxyclienthelper", "upc", "ubisoftconnect", "uplay", "battle.net", "agent",
-        "riotclientservices", "riotclientux", "xboxpcapp", "gamingservices", "gamebar", "gamebarftserver", "playnite.desktopapp",
+        "riotclientservices", "riotclientux", "xboxpcapp", "xboxpcappft", "gamingservices", "gamebar", "gamebarftserver", "playnite.desktopapp",
         "discord", "discordptb", "discordcanary", "ts3client_win64", "teamspeak", "mumble",
         "msmpeng", "securityhealthsystray", "mbam", "avastui", "avgui", "bdagent", "avp", "nortonui",
         "nvcontainer", "nvidia app", "nvidia share", "nvidia overlay", "amdrsserv", "radeonsoftware", "rtkaudioservice",
@@ -96,12 +99,52 @@ public static class Turbo
 
     private static bool MayClose(string path)
     {
-        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         return !NeverClose.Contains(Path.GetFileNameWithoutExtension(path))
-               && !path.StartsWith(windows + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+               && !path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)
                && !path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) // Store apps can't be reopened by file
                && !path.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>More that never gets slowed: things whose work has to be on time while a game runs.</summary>
+    private static readonly HashSet<string> KeepSpeed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // music
+        "spotify", "applemusic", "itunes", "tidal", "amazon music", "vlc", "foobar2000", "musicbee", "aimp",
+        // controllers, keys and macros
+        "ds4windows", "rewasd", "rewasdengine", "betterjoy", "betterjoyforcemu", "joytokey", "x360ce", "autohotkey", "autohotkey64",
+        "logioptionsplus", "logioptionsplus_agent",
+        // VR
+        "vrserver", "vrcompositor", "vrmonitor", "ovrserver_x64", "oculusclient", "virtualdesktop.streamer",
+        // streaming, recording and frame pacing
+        "streamlabs obs", "streamlabs desktop", "sunshine", "parsecd", "rtss", "rtsshooksloader64", "msiafterburner", "losslessscaling",
+        "capframex", "specialk", "skif", "medal", "nvidia broadcast",
+        // cooling
+        "fancontrol", "argusmonitor", "hwinfo64",
+        // voice
+        "zoom", "ms-teams", "whatsapp", "telegram", "slack",
+    };
+
+    private static readonly string[] KeepSpeedPlaces =
+    [
+        @"\Steam\", @"\Rockstar Games\", @"\Riot Vanguard\", "EasyAntiCheat", "BattlEye",
+        @"\NVIDIA Corporation\", @"\AMD\", @"\LGHUB\", @"\Razer\", @"\Corsair\", @"\SteelSeries\",
+    ];
+
+    /// <summary>Whether a program is never slowed: Windows, this launcher, launchers and stores, voice chat, music,
+    /// input, VR, streaming, cooling, drivers, security and anti cheat.</summary>
+    internal static bool KeepsItsSpeed(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return (NeverClose.Contains(name) && !name.Equals("claude", StringComparison.OrdinalIgnoreCase))
+               || KeepSpeed.Contains(name)
+               || name.StartsWith("SaladLauncher", StringComparison.OrdinalIgnoreCase)
+               || path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)
+               || IsStoreLauncher(path)
+               || KeepSpeedPlaces.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly string WindowsFolder =
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
 
     public sealed record OpenApp(string Path, string Name);
 
@@ -167,16 +210,23 @@ public static class Turbo
     /// which a controller can't answer. The power plan and the apps still go.</param>
     public static Begun Begin(Game game, string folder, bool pauseServices = true)
     {
-        if (LoadSession() is { } running)
+        var joined = Change(running =>
         {
             if (!running.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) running.Folders.Add(folder);
             running.Game = game.Name;
-            SaveSession(running);
+            running.Playing = false; // the new one is still starting
+            // Something of this game that was open before Turbo began isn't one of the other apps any more.
+            var own = running.Slowed.Where(a => a.Path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList();
+            OtherApps.RestoreAll(own);
+            running.Slowed.RemoveAll(own.Contains);
+        });
+        if (joined)
+        {
             Log($"joined: {game.Name} ({folder})");
             return new Begun(false, 0, false);
         }
 
-        var session = new TurboSession { Game = game.Name, Folders = [folder], Started = DateTime.Now };
+        var session = new TurboSession { Game = game.Name, Folders = [folder], Started = DateTime.Now, Owner = Environment.ProcessId };
         // Launchers already up don't count as opening for this game.
         session.LaunchersBefore = Native.ProcessPaths().Select(p => p.Path).Where(IsStoreLauncher)
                                         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -185,7 +235,8 @@ public static class Turbo
             session.PowerBefore = before;
             session.PowerTurbo = fastest;
         }
-        SaveSession(session); // first, so a crash from here on is put right on the next start
+        SaveSession(session); // first, so whatever happens from here on is put right
+        StartGuard();
         if (session.PowerTurbo is { } plan && !Native.SetPowerPlan(plan)) session.PowerTurbo = null;
 
         // Only services that are running now; the helper starts again exactly the ones it stopped.
@@ -205,11 +256,10 @@ public static class Turbo
             try
             {
                 Process.Start(psi)?.Dispose();
-                session.ServicesHelper = true;
             }
             catch (Win32Exception e) when (e.NativeErrorCode == 1223) { declined = true; } // "No" on the Windows prompt
         }
-        SaveSession(session);
+        Change(s => s.PowerTurbo = session.PowerTurbo); // unless it was switched off while Windows was asking
         Log($"begin: {game.Name} ({folder}) power {(session.PowerTurbo is null ? "unchanged" : "high")}, services {(declined ? "declined" : string.Join(',', pause))}");
         return new Begun(session.PowerTurbo is not null, declined ? 0 : pause.Count, declined);
     }
@@ -234,14 +284,34 @@ public static class Turbo
         return (name, Native.ActivePowerPlan() == fastest ? "This PC already uses it" : "Back to your own plan after you play");
     }
 
-    /// <summary>
-    /// Once the game is starting: closes the picked apps like clicking X, waits a few seconds for each, and
-    /// notes the ones that closed so they come back. Returns how many closed.
-    /// </summary>
-    public static async Task<int> CloseAppsAsync()
+    /// <summary>Once the game is starting: closes the picked apps, then slows down the ones that stay.</summary>
+    public static async Task MakeRoomAsync()
+    {
+        await CloseAppsAsync().ConfigureAwait(false);
+        if (!Settings.KeepAppSpeed) SlowOtherApps();
+    }
+
+    /// <summary>Slows the other open apps (OtherApps). Written down before any is changed.</summary>
+    internal static void SlowOtherApps(Func<string, bool>? only = null)
+    {
+        var slowed = new List<SlowedApp>();
+        var on = Change(session =>
+        {
+            if (session.Slowed.Count > 0) return; // a second game joined in: done already
+            session.Slowed = slowed = OtherApps.Find(session.Started, session.Folders, only);
+            SaveSession(session);
+            foreach (var app in slowed) OtherApps.Slow(app);
+        });
+        if (on && slowed.Count > 0)
+            Log($"slowed {slowed.Count} programs: {string.Join(", ", slowed.Select(a => Path.GetFileNameWithoutExtension(a.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}");
+    }
+
+    /// <summary>Closes the picked apps like clicking X, waits a few seconds for each, and notes the ones that closed
+    /// so they come back.</summary>
+    private static async Task CloseAppsAsync()
     {
         var picked = new HashSet<string>(Settings.Apps.Where(MayClose), StringComparer.OrdinalIgnoreCase);
-        if (picked.Count == 0) return 0;
+        if (picked.Count == 0) return;
         var targets = Native.AppWindows()
             .Select(w => (w.Window, w.Pid, Path: Native.ProcessPath(w.Pid)))
             .Where(w => w.Path is not null && picked.Contains(w.Path))
@@ -259,13 +329,11 @@ public static class Turbo
         }
         // An app still showing a window is asking about unsaved work, or refused: it stays, and isn't reopened.
         var closed = apps.Except(stillOpen, StringComparer.OrdinalIgnoreCase).ToList();
-        if (LoadSession() is { } session)
+        Change(session =>
         {
             foreach (var c in closed) if (!session.Closed.Contains(c, StringComparer.OrdinalIgnoreCase)) session.Closed.Add(c);
-            SaveSession(session);
-        }
+        });
         Log($"closed: {string.Join(", ", closed.Select(Path.GetFileName))}{(stillOpen.Count > 0 ? $"; stayed open: {string.Join(", ", stillOpen.Select(Path.GetFileName))}" : "")}");
-        return closed.Count;
     }
 
     /// <summary>
@@ -274,7 +342,7 @@ public static class Turbo
     /// </summary>
     public static async Task<bool> WaitForGameToCloseAsync(CancellationToken cancel)
     {
-        var watch = new GameWatch(DateTime.UtcNow, QuietChecksToEnd, TimeSpan.Zero);
+        var watch = new GameWatch(DateTime.UtcNow, QuietChecksToEnd, TimeSpan.Zero, LoadSession()?.Playing ?? false);
         while (true)
         {
             await Task.Delay(2000, cancel).ConfigureAwait(false);
@@ -283,6 +351,7 @@ public static class Turbo
             switch (Check(watch, session))
             {
                 case GameWatch.State.Playing when was != GameWatch.State.Playing:
+                    Change(s => s.Playing = true);
                     Log($"playing: {session.Game}");
                     break;
                 case GameWatch.State.Over:
@@ -291,8 +360,15 @@ public static class Turbo
                     Log($"never started: {session.Game}");
                     return false;
             }
+            FollowFront();
         }
     }
+
+    /// <summary>The app in front runs at its own speed (OtherApps), as long as Turbo is on.</summary>
+    private static void FollowFront() => Exclusive(() =>
+    {
+        if (LoadSession() is { } session) OtherApps.FollowFront(session.Slowed);
+    });
 
     private static GameWatch.State Check(GameWatch watch, TurboSession session)
     {
@@ -324,9 +400,18 @@ public static class Turbo
     /// and, by removing the session, the services (the helper is watching for that).
     /// </summary>
     /// <param name="minimized">Console mode: apps come back minimized, so they don't cover the console screen.</param>
-    public static Ended End(bool minimized = false)
+    /// <param name="reopen">False when Windows is shutting down: closed apps stay closed.</param>
+    public static Ended End(bool minimized = false, bool reopen = true)
+    {
+        var ended = new Ended(false, 0);
+        Exclusive(() => ended = PutBack(minimized, reopen)); // the launcher and its guard never both do it
+        return ended;
+    }
+
+    private static Ended PutBack(bool minimized, bool reopen)
     {
         if (LoadSession() is not { } session) return new Ended(false, 0);
+        var sped = OtherApps.RestoreAll(session.Slowed);
         var power = false;
         if (session.PowerTurbo is { } turbo && session.PowerBefore is { } before && Native.ActivePowerPlan() == turbo)
             power = Native.SetPowerPlan(before);
@@ -334,7 +419,7 @@ public static class Turbo
         var reopened = 0;
         var open = Native.AppWindows().Select(w => Native.ProcessPath(w.Pid)).OfType<string>()
                          .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var app in session.Closed.Where(a => !open.Contains(a) && File.Exists(a)))
+        foreach (var app in session.Closed.Where(a => reopen && !open.Contains(a) && File.Exists(a)))
         {
             try
             {
@@ -347,20 +432,73 @@ public static class Turbo
             }
             catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
         }
-        try { File.Delete(SessionFile); } catch (IOException) { }
-        Log($"end: power {(power ? "restored" : "unchanged")}, reopened {reopened}");
+        try { File.Delete(SessionFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Log($"end: power {(power ? "restored" : "unchanged")}, reopened {reopened}{(session.Slowed.Count > 0 ? $", {sped} programs back to their own speed ({session.Slowed.Count - sped} had closed)" : "")}");
         return new Ended(power, reopened);
     }
 
-    /// <summary>On start: a session left by a crash. Returns true when its game is still running (keep following
-    /// it); otherwise everything is put back now.</summary>
+    /// <summary>On start: a session from before (the launcher was closed or crashed mid game). Returns true when its
+    /// game is still running (follow it from here); otherwise everything is put back now.</summary>
     public static bool Recover()
     {
-        if (LoadSession() is not { } session) return false;
-        if (GameRunning(OtherProcessPaths(), session.Folders)) return true;
+        if (LoadSession() is not { } session || LauncherRunning(session.Owner)) return false; // another launcher has it
+        if (GameRunning(OtherProcessPaths(), session.Folders))
+        {
+            if (!Change(s => s.Owner = Environment.ProcessId)) return false; // the guard just finished it
+            StartGuard();
+            return true;
+        }
         Log("recovering a session the launcher didn't finish");
         End();
         return false;
+    }
+
+    private static bool LauncherRunning(int pid) =>
+        pid != Environment.ProcessId && string.Equals(Native.ProcessPath(pid), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
+
+    // ---------- The guard (runs without a window, no admin rights) ----------
+
+    /// <summary>Starts the guard for this launcher's session.</summary>
+    private static void StartGuard()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--turbo-guard {Environment.ProcessId}") { UseShellExecute = false })?.Dispose();
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException) { Log($"guard did not start: {e.Message}"); }
+    }
+
+    /// <summary>
+    /// SaladLauncher.exe --turbo-guard &lt;the launcher's process id&gt;. Does nothing while the launcher runs, and leaves
+    /// once Turbo ended. If the launcher goes first, it follows the game to its end and puts everything back; a
+    /// launcher started again meanwhile takes over.
+    /// </summary>
+    public static int RunGuard(int launcher)
+    {
+        GameWatch? watch = null;
+        HelperLoop.Run(2000, () =>
+        {
+            if (LoadSession() is not { } session || session.Owner != launcher) return false; // over, or another launcher has it
+            if (LauncherRunning(launcher)) return true;
+            if (watch is null)
+            {
+                Log("guard: the launcher is gone, following the game from here");
+                watch = new GameWatch(DateTime.UtcNow, QuietChecksToEnd, TimeSpan.Zero, session.Playing);
+            }
+            if (Check(watch, session) is GameWatch.State.Over or GameWatch.State.NeverStarted)
+            {
+                End();
+                return false;
+            }
+            FollowFront();
+            return true;
+        },
+        shuttingDown: () =>
+        {
+            Log("guard: Windows is shutting down");
+            End(reopen: false);
+        });
+        return 0;
     }
 
     // ---------- The services helper (runs elevated, without a window) ----------
@@ -376,6 +514,7 @@ public static class Turbo
         var names = list.Split(',', StringSplitOptions.RemoveEmptyEntries)
                         .Where(n => Services.Any(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))
                         .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Noted as soon as Windows takes the request: a service that needs longer to stop still has to be started again.
         var stopped = new List<string>();
         foreach (var name in names)
             if (Native.IsServiceRunning(name) && (dryRun || Native.StopService(name))) stopped.Add(name);
@@ -385,27 +524,64 @@ public static class Turbo
         // game itself, a little slower to give up than the launcher, so the launcher always gets to go first.
         var start = DateTime.UtcNow;
         var watch = new GameWatch(start, QuietChecksToEnd + 2, TimeSpan.FromMinutes(1));
-        while (DateTime.UtcNow - start < TimeSpan.FromHours(12))
-        {
-            Thread.Sleep(2000);
-            if (LoadSession() is not { } session) break; // the launcher put everything back
-            if (Check(watch, session) is GameWatch.State.Over or GameWatch.State.NeverStarted) break;
-        }
-
-        var restarted = stopped.Where(n => dryRun || Native.StartServiceAgain(n)).ToList();
-        Log($"helper{(dryRun ? " (dry run)" : "")}: started again {string.Join(',', restarted)}");
+        HelperLoop.Run(2000, () =>
+            DateTime.UtcNow - start < TimeSpan.FromHours(12)
+            && LoadSession() is { } session // gone: the launcher put everything back
+            && Check(watch, session) is not (GameWatch.State.Over or GameWatch.State.NeverStarted),
+            shuttingDown: StartAgain);
+        StartAgain();
         return 0;
+
+        void StartAgain()
+        {
+            if (stopped.Count == 0) return;
+            // All asked first, then waited for: shutting down leaves only a few seconds.
+            if (!dryRun) foreach (var name in stopped) Native.StartServiceAgain(name, wait: false);
+            var restarted = stopped.Where(n => dryRun || Native.StartServiceAgain(n)).ToList();
+            var missing = stopped.Except(restarted).ToList();
+            Log($"helper{(dryRun ? " (dry run)" : "")}: started again {string.Join(',', restarted)}{(missing.Count > 0 ? $"; NOT started: {string.Join(',', missing)}" : "")}");
+            stopped.Clear();
+        }
     }
 
     // ---------- Files ----------
+
+    /// <summary>One at a time, across this program's threads and between the launcher and its guard.</summary>
+    private static void Exclusive(Action action)
+    {
+        using var gate = new Mutex(false, @"Local\Salad Launcher Turbo");
+        var mine = false;
+        try
+        {
+            try { mine = gate.WaitOne(10_000); }
+            catch (AbandonedMutexException) { mine = true; } // the other one ended while it had it
+            action();
+        }
+        finally { if (mine) gate.ReleaseMutex(); }
+    }
+
+    /// <summary>Changes the session in one step. False if Turbo isn't on (any more): it is never brought back.</summary>
+    private static bool Change(Action<TurboSession> change)
+    {
+        var on = false;
+        Exclusive(() =>
+        {
+            if (LoadSession() is not { } session) return;
+            on = true;
+            change(session);
+            SaveSession(session);
+        });
+        return on;
+    }
 
     private static TurboSession? LoadSession()
     {
         try
         {
-            return File.Exists(SessionFile)
-                ? JsonSerializer.Deserialize(File.ReadAllText(SessionFile), TurboJsonContext.Default.TurboSession)
-                : null;
+            if (!File.Exists(SessionFile)) return null;
+            // Shared fully, so a check by the guard or the helper never keeps the launcher from writing or removing it.
+            using var file = new FileStream(SessionFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize(file, TurboJsonContext.Default.TurboSession);
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
@@ -417,7 +593,7 @@ public static class Turbo
     {
         try
         {
-            Directory.CreateDirectory(DataDir);
+            Directory.CreateDirectory(App.DataDir);
             var tmp = file + ".tmp";
             File.WriteAllText(tmp, text);
             File.Move(tmp, file, overwrite: true);
@@ -434,7 +610,7 @@ public static class Turbo
         {
             try
             {
-                Directory.CreateDirectory(DataDir);
+                Directory.CreateDirectory(App.DataDir);
                 if (File.Exists(LogFile) && new FileInfo(LogFile).Length > 200_000) File.Delete(LogFile);
                 File.AppendAllText(LogFile, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {line}\n");
             }
@@ -450,6 +626,8 @@ public sealed class TurboSettings
     public bool Chosen { get; set; }
     /// <summary>Leave the power plan alone (the default is to switch to the fastest one).</summary>
     public bool KeepPowerPlan { get; set; }
+    /// <summary>Leave other open apps at full speed (the default is to slow them down while a game runs).</summary>
+    public bool KeepAppSpeed { get; set; }
     public List<string> Services { get; set; } = [];
     /// <summary>Program files of the apps to close.</summary>
     public List<string> Apps { get; set; } = [];
@@ -461,12 +639,17 @@ public sealed class TurboSession
     public string Game { get; set; } = "";
     public List<string> Folders { get; set; } = [];
     public DateTime Started { get; set; }
+    /// <summary>The launcher (its process id) that follows the game; the guard steps in once it's gone.</summary>
+    public int Owner { get; set; }
+    /// <summary>The game has run long enough to count as playing (GameWatch).</summary>
+    public bool Playing { get; set; }
     public Guid? PowerBefore { get; set; }
     public Guid? PowerTurbo { get; set; }
     public List<string> Closed { get; set; } = [];
     /// <summary>Store launchers that were already running when Turbo began.</summary>
     public List<string> LaunchersBefore { get; set; } = [];
-    public bool ServicesHelper { get; set; }
+    /// <summary>The programs Turbo slowed down, with their own values.</summary>
+    public List<SlowedApp> Slowed { get; set; } = [];
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

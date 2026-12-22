@@ -10,14 +10,14 @@ using Windows.Storage.FileProperties;
 namespace GameLauncher;
 
 /// <summary>
-/// Turbo's choices as rows with switches: the power plan, services from Turbo's fixed list, and the apps
-/// open now that Turbo may close (plus any picked before that aren't open at the moment). Cancel changes
+/// Turbo's choices as rows with switches: the power plan, services from Turbo's fixed list, slowing down the
+/// other open apps, and the apps open now that Turbo may close (plus any picked before that aren't open at the moment). Cancel changes
 /// nothing.
 /// </summary>
 public sealed partial class TurboDialog : ContentDialog
 {
     private static readonly FontFamily RowFont = new("Segoe UI Variable Text");
-    private readonly ToggleSwitch _power;
+    private readonly ToggleSwitch _power, _slow;
     private readonly List<(ToggleSwitch Switch, string Name)> _services = [];
     private readonly List<(ToggleSwitch Switch, string Path)> _apps = [];
 
@@ -34,6 +34,8 @@ public sealed partial class TurboDialog : ContentDialog
 
         foreach (var s in Turbo.Services)
             _services.Add((AddRow(ServiceGroup, s.Label, settings.Services.Contains(s.Name)), s.Name));
+
+        _slow = AddRow(SlowGroup, "Other open apps", !settings.KeepAppSpeed);
 
         var open = Turbo.OpenApps();
         var remembered = settings.Apps.Where(p => !open.Any(o => o.Path.Equals(p, StringComparison.OrdinalIgnoreCase)) && File.Exists(p))
@@ -115,6 +117,7 @@ public sealed partial class TurboDialog : ContentDialog
     {
         var settings = Turbo.Settings;
         if (_power.IsEnabled) settings.KeepPowerPlan = !_power.IsOn;
+        settings.KeepAppSpeed = !_slow.IsOn;
         settings.Services = _services.Where(s => s.Switch.IsOn).Select(s => s.Name).ToList();
         settings.Apps = _apps.Where(a => a.Switch.IsOn).Select(a => a.Path).ToList();
         settings.Chosen = true;

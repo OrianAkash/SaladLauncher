@@ -40,6 +40,20 @@ internal static unsafe partial class FrameCounter
 
     private static readonly Lock Gate = new();
     private static readonly Dictionary<int, Counts> ByProcess = [];
+    private static int _timedPid;
+    private static FrameTimes? _times;
+    private static long _timedAt;
+
+    /// <summary>Which program's frame times to keep, and where (none: 0 and null). Only while it is on screen: a game
+    /// in the background often slows itself down, which would say nothing about how it plays.</summary>
+    public static void Time(int pid, FrameTimes? times)
+    {
+        lock (Gate)
+        {
+            if (pid == _timedPid && times == _times) return;
+            (_timedPid, _times, _timedAt) = (pid, times, 0);
+        }
+    }
     private static ulong _session, _trace;
     private static string? _name;
     private static Thread? _reader;
@@ -185,6 +199,11 @@ internal static unsafe partial class FrameCounter
             if (!ByProcess.TryGetValue(pid, out var c)) ByProcess[pid] = c = new Counts();
             if (runtime) { c.Runtime++; c.RuntimeAt = at; }
             else { c.Kernel++; c.KernelAt = at; }
+
+            if (pid != _timedPid || _times is null) return;
+            if (!runtime && c.RuntimeAt != 0 && at - c.RuntimeAt < Stopwatch.Frequency * 2) return; // the same frame again (see For)
+            if (_timedAt != 0) _times.Add((at - _timedAt) * 1000.0 / Stopwatch.Frequency);
+            _timedAt = at;
         }
     }
 
@@ -429,6 +448,38 @@ internal static unsafe partial class FrameCounter
 
     [LibraryImport("advapi32.dll")]
     private static partial int CloseTrace(ulong trace);
+
+    /// <summary>How long each frame of one game took, counted in steps of a tenth of a millisecond: enough for its
+    /// average and its lows over hours of play, in a fixed 20 KB.</summary>
+    public sealed class FrameTimes
+    {
+        private const double Step = 0.1;
+        private readonly int[] _steps = new int[5000]; // up to half a second
+        private long _frames;
+        private double _ms;
+
+        /// <summary>One frame. A longer gap than half a second is loading or a pause, not a frame.</summary>
+        public void Add(double ms)
+        {
+            var step = (int)(ms / Step);
+            if (step < 0 || step >= _steps.Length) return;
+            _steps[step]++;
+            _frames++;
+            _ms += ms;
+        }
+
+        /// <summary>Minutes on screen, average FPS, and the 1% low (99 of 100 frames were at least this fast). Null
+        /// for less than ten seconds of play.</summary>
+        public (double Minutes, double Average, double Low)? Summary()
+        {
+            if (_ms < 10_000) return null;
+            long slowest = 0;
+            var step = _steps.Length - 1;
+            for (; step > 0; step--)
+                if ((slowest += _steps[step]) * 100 >= _frames) break;
+            return (_ms / 60_000, _frames * 1000 / _ms, 1000 / ((step + 0.5) * Step));
+        }
+    }
 
     /// <summary>Struct sizes as Windows has them on 64 bit, checked by the test harness.</summary>
     internal static (int Properties, int Logfile, int Record, int Parameters) Sizes() =>

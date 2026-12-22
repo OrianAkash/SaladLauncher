@@ -161,6 +161,15 @@ public static unsafe partial class FrameRate
         public readonly GameWatch Watch = new(DateTime.UtcNow, 3, TimeSpan.Zero);
         public HashSet<int> Processes = [];
         public HashSet<string>? LaunchersBefore;
+        public readonly FrameCounter.FrameTimes Times = new();
+        public readonly bool Turbo = Services.Turbo.Active;
+
+        /// <summary>How the game ran, for launcher.log: what Turbo does for a real game can be read there by
+        /// playing the same part with it on and off.</summary>
+        public string Summary => Times.Summary() is { } s
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                            $", {s.Minutes:0.0} min on screen, average {s.Average:0} FPS, 1% low {s.Low:0} FPS, Turbo {(Turbo ? "on" : "off")}")
+            : "";
     }
 
     private static readonly Lock Gate = new();
@@ -199,6 +208,7 @@ public static unsafe partial class FrameRate
         Thread? thread;
         lock (Gate)
         {
+            foreach (var game in Games) App.Note($"fps: stopped following {game.Game}{game.Summary}");
             Games.Clear();
             thread = _thread;
             if (_window != 0) PostMessageW(_window, WmClose, 0, 0);
@@ -297,8 +307,13 @@ public static unsafe partial class FrameRate
             PostMessageW(_window, WmClose, 0, 0);
             return;
         }
+        _timing = default;
         Show(now);
+        FrameCounter.Time(_timing.Pid, _timing.Times);
     }
+
+    /// <summary>The program the counter is showing right now, and where its frame times go.</summary>
+    private static (int Pid, FrameCounter.FrameTimes? Times) _timing;
 
     /// <summary>Finds each followed game's programs and drops the games that closed. False when none are left.</summary>
     private static bool Watch(long now)
@@ -317,7 +332,7 @@ public static unsafe partial class FrameRate
                 var state = game.Watch.Check(DateTime.UtcNow, game.Processes.Count > 0, launcherOpened);
                 if (state is GameWatch.State.Over or GameWatch.State.NeverStarted)
                 {
-                    App.Note($"fps: {game.Game} {(state == GameWatch.State.Over ? "closed" : "never started")}");
+                    App.Note($"fps: {game.Game} {(state == GameWatch.State.Over ? "closed" : "never started")}{game.Summary}");
                     Games.Remove(game);
                 }
             }
@@ -347,9 +362,10 @@ public static unsafe partial class FrameRate
         // The program in front must be one of a followed game's. If it doesn't draw itself (a game whose window
         // and drawing are two programs), the game's busiest program counts instead.
         int pid;
+        Followed? game;
         lock (Gate)
         {
-            var game = Games.FirstOrDefault(g => g.Processes.Contains(frontPid));
+            game = Games.FirstOrDefault(g => g.Processes.Contains(frontPid));
             if (game is null)
             {
                 _overlay.Hide();
@@ -391,6 +407,7 @@ public static unsafe partial class FrameRate
         var monitor = MonitorFromWindow(front, 2 /* nearest */);
         var scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
         _overlay.Show((int)Math.Round(fps), area, settings.Corner, scale * TextScale);
+        _timing = (pid, game.Times);
     }
 
     /// <summary>Drew a frame in the last two seconds.</summary>
