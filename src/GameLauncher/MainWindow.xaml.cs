@@ -704,7 +704,9 @@ public sealed partial class MainWindow : Window
             GameLibrary.Launch(game);
             var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
             var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
+            _consoleWatch?.Cancel();
             if (turbo is not null && Turbo.Active) AfterTurboLaunch();
+            else if (_inConsole) FollowForConsole(game);
             _games = GameLibrary.Sort(_games);
             _ = Task.Run(() => GameLibrary.SaveCache(_games));
             // Console mode says so in its own way, and stays where it is behind the game, ready for when it closes.

@@ -220,11 +220,50 @@ public static class GameLibrary
     public static void Launch(Game game)
     {
         var psi = new ProcessStartInfo(game.LaunchTarget) { UseShellExecute = true };
-        if (!string.IsNullOrEmpty(game.Arguments)) psi.Arguments = game.Arguments;
+        psi.Arguments = string.Join(' ', new[] { game.Arguments, game.UserArguments }.Where(a => !string.IsNullOrWhiteSpace(a)));
         if (!string.IsNullOrEmpty(game.WorkingDirectory) && Directory.Exists(game.WorkingDirectory))
             psi.WorkingDirectory = game.WorkingDirectory;
         Process.Start(psi)?.Dispose();
         game.LastPlayed = DateTime.Now;
+    }
+
+    // ---------- Launch options ----------
+
+    /// <summary>Who a game's launch options are up to: this launcher, Steam, another store's launcher, or nobody.</summary>
+    public enum LaunchOptions { Here, Steam, Store, None }
+
+    /// <summary>
+    /// Only a program this launcher starts itself can be handed launch options (games added by hand, GOG). A game
+    /// started through a store's link takes them from that store's own settings for it. Steam's link could carry
+    /// some, but Steam then asks "Allow game launch?" every single time, so the game is opened in Steam instead.
+    /// </summary>
+    public static LaunchOptions LaunchOptionsOf(Game game)
+    {
+        if (SteamId(game) is not null) return LaunchOptions.Steam;
+        if (game.Source is "Epic" or "EA" or "Ubisoft" or "Battle.net") return LaunchOptions.Store;
+        return Path.IsPathFullyQualified(game.LaunchTarget) && !Path.GetExtension(game.LaunchTarget).Equals(".url", StringComparison.OrdinalIgnoreCase)
+            ? LaunchOptions.Here
+            : LaunchOptions.None; // Xbox, and other links
+    }
+
+    /// <summary>The id in a game's Steam link (also one added by hand), or null when Steam doesn't start it.</summary>
+    private static ulong? SteamId(Game game)
+    {
+        foreach (var link in new[] { "steam://rungameid/", "steam://run/" })
+            if (game.LaunchTarget.StartsWith(link, StringComparison.OrdinalIgnoreCase)
+                && ulong.TryParse(game.LaunchTarget[link.Length..].Split('/')[0], out var id)) return id;
+        return null;
+    }
+
+    /// <summary>
+    /// Shows the game in Steam, one click from its Properties, where its launch options are. This is the link Steam's
+    /// own pages use. steam://gameproperties should go straight there, but it isn't sure today's client still opens it.
+    /// </summary>
+    public static void OpenInSteam(Game game)
+    {
+        if (SteamId(game) is not { } id) return;
+        if (id > uint.MaxValue) id >>= 32; // a shortcut added in Steam starts by a longer id, with this one in its top half
+        Process.Start(new ProcessStartInfo($"steam://nav/games/details/{id}") { UseShellExecute = true })?.Dispose();
     }
 
     public static void OpenFolder(Game game)

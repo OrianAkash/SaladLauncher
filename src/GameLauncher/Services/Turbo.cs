@@ -364,6 +364,24 @@ public static class Turbo
         }
     }
 
+    /// <summary>Turbo is on for this game right now.</summary>
+    public static bool IsOnFor(Game game) =>
+        LoadSession() is { } session && GameFolder(game) is { } folder && session.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Follows a game Turbo stays out of, the same way but without a session: nothing on the PC changes. True
+    /// when it ran and closed, false when it never showed up.</summary>
+    public static async Task<bool> WaitForFolderToCloseAsync(string folder, CancellationToken cancel)
+    {
+        var session = new TurboSession { Folders = [folder], LaunchersBefore = OtherProcessPaths().Where(IsStoreLauncher).ToList() };
+        var watch = new GameWatch(DateTime.UtcNow, QuietChecksToEnd, TimeSpan.Zero);
+        while (true)
+        {
+            await Task.Delay(2000, cancel).ConfigureAwait(false);
+            if (Check(watch, session) is var state and (GameWatch.State.Over or GameWatch.State.NeverStarted))
+                return state == GameWatch.State.Over;
+        }
+    }
+
     /// <summary>The app in front runs at its own speed (OtherApps), as long as Turbo is on.</summary>
     private static void FollowFront() => Exclusive(() =>
     {

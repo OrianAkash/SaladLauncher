@@ -10,7 +10,7 @@ namespace GameLauncher;
 /// <summary>
 /// The FPS counter's settings: on or off, and which corner. Every change applies at once (there's nothing to
 /// cancel), and turning it off mid game takes the counter away straight off. When Windows doesn't let the launcher
-/// read frame timing yet, a row asks for it with one button that leads to Windows' own prompt.
+/// read frame timing yet, a row asks for it (FpsPermission).
 /// </summary>
 public sealed partial class FrameRateDialog : ContentDialog
 {
@@ -38,7 +38,7 @@ public sealed partial class FrameRateDialog : ContentDialog
             corner.Loaded += (_, _) => SizeSlot(corner);
         }
         ShowEnabled();
-        ShowPermission();
+        Permission.Want(ShowSwitch.IsOn);
         _loading = false;
     }
 
@@ -50,7 +50,7 @@ public sealed partial class FrameRateDialog : ContentDialog
         FrameRate.Settings.On = ShowSwitch.IsOn;
         FrameRate.SaveSettings();
         ShowEnabled();
-        ShowPermission();
+        Permission.Want(ShowSwitch.IsOn);
     }
 
     private void Corner_Checked(object sender, RoutedEventArgs e)
@@ -108,39 +108,5 @@ public sealed partial class FrameRateDialog : ContentDialog
         // Interruptible: a second click mid slide turns it around from where it is.
         Chip.TranslationTransition = animate ? new Vector3Transition { Duration = TimeSpan.FromMilliseconds(320) } : null;
         Chip.Translation = new Vector3((float)x, (float)y, 0);
-    }
-
-    // ---------- Permission ----------
-
-    private enum Need { Nothing, Ask, Declined, Failed, SignOut }
-
-    private void ShowPermission(Need? after = null)
-    {
-        var need = !ShowSwitch.IsOn || FrameRate.HasAccess() ? Need.Nothing
-                 : after ?? (FrameRate.Settings.SignOutPending ? Need.SignOut : Need.Ask);
-        var visible = need == Need.Nothing ? Visibility.Collapsed : Visibility.Visible;
-        PermissionLine.Visibility = visible;
-        PermissionRow.Visibility = visible;
-        PermissionText.Text = need switch
-        {
-            Need.SignOut => "Sign out of Windows and back in to finish",
-            Need.Failed => "Windows didn't give the permission",
-            _ => "Windows needs to let Salad Launcher see when games draw a frame",
-        };
-        PermissionButton.Visibility = need == Need.SignOut ? Visibility.Collapsed : Visibility.Visible;
-        PermissionButton.IsEnabled = true;
-    }
-
-    private async void PermissionButton_Click(object sender, RoutedEventArgs e)
-    {
-        PermissionButton.IsEnabled = false;
-        var result = await FrameRate.RequestAccessAsync();
-        ShowPermission(result switch
-        {
-            FrameRate.Access.Granted => Need.Nothing,
-            FrameRate.Access.SignOutNeeded => Need.SignOut,
-            FrameRate.Access.Declined => Need.Declined,
-            _ => Need.Failed,
-        });
     }
 }

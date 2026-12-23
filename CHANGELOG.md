@@ -4,6 +4,11 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Game settings: right click a game to give it its own Turbo and FPS counter setting (Default, Always on or Always off), whatever the switch and the FPS counter page say. A game set to Always off stays without Turbo in console mode too, and turning either off while the game runs works at once.
+- Launch options on the same page, for games you added yourself and GOG games. For other stores it says where that store keeps them, with a button that opens the game in Steam.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

@@ -326,6 +326,9 @@
                 <MenuFlyoutItem Text="Edit" Click="EditGame_Click" AutomationProperties.AutomationId="Edit">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <MenuFlyoutItem Text="Game settings" Click="GameSettings_Click" AutomationProperties.AutomationId="Settings">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE713;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Text="Hide from library" Click="Hide_Click" AutomationProperties.AutomationId="Hide"
                                 KeyboardAcceleratorTextOverride="Delete">

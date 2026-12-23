@@ -38,7 +38,7 @@ The installed launcher checks the [Releases](https://github.com/OrianAkash/Salad
 - **Play a game:** click its cover, then **Play** (or press **Enter**, or double-click). **Jump back in** at the top is the game you played last.
 - **Search:** just start typing. **Enter** plays the first match, **Esc** clears.
 - **Filter:** pick a launcher (Steam, Epic, Xbox and so on) in the middle of the top bar.
-- **Right-click a cover** to open its folder, change its name or pictures, or hide it.
+- **Right-click a cover** to open its folder, change its name or pictures, or hide it. **Game settings** there gives a game its own Turbo, FPS counter and launch options.
 - **Add game** (**Ctrl+N**) adds a game the launcher didn't find. Pick it from the Start menu or browse to its .exe. Type its name and it offers matching Steam games, with their pictures.
 - **Hide** a game with **Delete**, and **Ctrl+Z** brings it back. Hidden games can be shown again from the gear menu. Nothing on your PC is ever deleted.
 - **Rescan** (**F5**) looks for newly installed games. It also runs by itself every time the launcher opens.

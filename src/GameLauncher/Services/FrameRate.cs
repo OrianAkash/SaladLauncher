@@ -59,7 +59,29 @@ public static unsafe partial class FrameRate
             File.Move(tmp, SettingsFile, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (!Settings.On) Shutdown(); // off mid game: gone at once, nothing left running
+        StopUnwanted(); // off mid game: gone at once
+    }
+
+    /// <summary>This game's own setting changed (Game settings), maybe while it runs.</summary>
+    public static void OwnSettingChanged(Game game)
+    {
+        if (Turbo.GameFolder(game) is not { } folder) return;
+        lock (Gate)
+            if (Following(folder) is { } followed) followed.Own = game.ShowFps;
+        StopUnwanted();
+    }
+
+    /// <summary>Lets go of the games the counter is off for now, and with none left, of everything: nothing keeps
+    /// running. A game set to Always on keeps its counter while it's off for the others.</summary>
+    private static void StopUnwanted()
+    {
+        lock (Gate)
+        {
+            foreach (var game in Games.Where(g => !g.Wanted)) App.Note($"fps: stopped following {game.Game}{game.Summary}");
+            Games.RemoveAll(g => !g.Wanted);
+            if (Games.Count > 0) return;
+        }
+        Shutdown();
     }
 
     // ---------- Permission ----------
@@ -139,12 +161,12 @@ public static unsafe partial class FrameRate
         }
     }
 
-    /// <summary>What the launch toast says about the counter, or null when there's nothing to say: it's off,
-    /// or it's ready and will show once the game draws.</summary>
+    /// <summary>What the launch toast says about the counter, or null when there's nothing to say: it's off (or off for
+    /// this game), or it's ready and will show once the game draws.</summary>
     private static string? Blocked(Game game, out string? folder)
     {
         folder = null;
-        if (!Settings.On) return null;
+        if (!(game.ShowFps ?? Settings.On)) return null;
         if (!HasAccess())
             return Settings.SignOutPending ? "The FPS counter starts after you sign out of Windows and back in"
                                            : "The FPS counter needs permission first, open it in Settings";
@@ -154,9 +176,12 @@ public static unsafe partial class FrameRate
 
     // ---------- Following games ----------
 
-    private sealed class Followed(string game, string folder)
+    private sealed class Followed(string game, string folder, bool? own)
     {
         public string Game = game;
+        /// <summary>The game's own setting (Game.ShowFps): null goes by the counter's page.</summary>
+        public bool? Own = own;
+        public bool Wanted => Own ?? Settings.On;
         public readonly string Folder = folder + Path.DirectorySeparatorChar;
         public readonly GameWatch Watch = new(DateTime.UtcNow, 3, TimeSpan.Zero);
         public HashSet<int> Processes = [];
@@ -179,18 +204,18 @@ public static unsafe partial class FrameRate
     private static FrameOverlay? _overlay;
 
     /// <summary>
-    /// Right after a game was started from the launcher: follow it, if the counter is on. Returns a line for the
-    /// launch toast when the counter can't show for this game, else null.
+    /// Right after a game was started from the launcher: follow it, if the counter is on (its own setting first, else
+    /// the counter's page). Returns a line for the launch toast when the counter can't show for this game, else null.
     /// </summary>
     public static string? Follow(Game game)
     {
         if (Blocked(game, out var folder) is { } note) return note;
         if (folder is null) return null; // off
+        if (!File.Exists(SettingsFile)) SaveSettings(); // on for one game only: StopLeftoversLater has to know it was ever used
         lock (Gate)
         {
-            var known = Games.FirstOrDefault(g => g.Folder.Equals(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
-            if (known is not null) Games.Remove(known); // started again: follow it afresh
-            Games.Add(new Followed(game.Name, folder));
+            if (Following(folder) is { } known) Games.Remove(known); // started again: follow it afresh
+            Games.Add(new Followed(game.Name, folder, game.ShowFps));
             if (_thread is null)
             {
                 _thread = new Thread(Run) { IsBackground = true, Name = "FPS counter" };
@@ -200,6 +225,9 @@ public static unsafe partial class FrameRate
         App.Note($"fps: following {game.Name} ({folder})");
         return null;
     }
+
+    private static Followed? Following(string folder) =>
+        Games.FirstOrDefault(g => g.Folder.Equals(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Stops everything at once: turned off, or the launcher is closing. Waits for the session to stop
     /// (a few ms), so none is left running after the launcher.</summary>
@@ -352,7 +380,7 @@ public static unsafe partial class FrameRate
     {
         var settings = Settings;
         var front = GetForegroundWindow();
-        if (!settings.On || front == 0 || IsIconic(front) || _overlay is null)
+        if (front == 0 || IsIconic(front) || _overlay is null) // turned off: the game isn't followed any more (StopUnwanted)
         {
             _overlay?.Hide();
             return;

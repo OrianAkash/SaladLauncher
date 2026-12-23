@@ -272,10 +272,11 @@ public sealed partial class MainWindow
         finally { _dialogOpen = false; }
     }
 
-    /// <summary>Before the game starts. Null when Turbo is off, or can't follow this game.</summary>
+    /// <summary>Before the game starts. Null when Turbo is off: the game's own setting (Game settings) decides, and
+    /// without one the switch does, which console mode turns on.</summary>
     private async Task<(Turbo.Begun Begun, string? Note)?> BeginTurboAsync(Game game)
     {
-        if (!TurboOn) return null;
+        if (!(game.UseTurbo ?? TurboOn)) return null;
         if (Turbo.GameFolder(game) is not { } folder)
             return (new Turbo.Begun(false, 0, false), "Turbo can't tell when this game closes, so it stays off this time");
         // Off the UI thread: Windows' permission prompt waits for the user.

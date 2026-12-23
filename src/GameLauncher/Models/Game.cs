@@ -93,13 +93,26 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public string? ScannedCover { get; set; }
     public string? ScannedHero { get; set; }
 
+    // ---------- This game's own settings (Game settings, GameDialog) ----------
+    // Null means the same as other games, and is left out of games.json.
+
+    /// <summary>Turbo always (true) or never (false) for this game, whatever the switch or console mode says.</summary>
+    public bool? UseTurbo { get; set; }
+    /// <summary>The FPS counter always (true) or never (false) for this game, whatever its page says.</summary>
+    public bool? ShowFps { get; set; }
+    /// <summary>Your launch options for a game a launcher found, on top of what that launcher starts it with
+    /// (<see cref="Arguments"/>). A game added by hand has them in Arguments already.</summary>
+    public string? UserArguments { get; set; }
+
     /// <summary>Fresh from a scanner: keep what it reported, before any edits go on top.</summary>
     public void RememberScanned() => (ScannedName, ScannedCover, ScannedHero) = (Name, CoverPath, HeroPath);
 
-    /// <summary>Puts your edits (kept on the previous copy of this game) back on a fresh scan of it.</summary>
+    /// <summary>Puts your edits and this game's own settings (kept on the previous copy of this game) back on a fresh
+    /// scan of it.</summary>
     public void TakeEdits(Game previous)
     {
-        if (IsAdded) return; // its own name and pictures are the edits
+        if (IsAdded) return; // no scan makes a new copy of it: everything on it is yours already
+        (UseTurbo, ShowFps, UserArguments) = (previous.UseTurbo, previous.ShowFps, previous.UserArguments);
         (UserName, UserCover, UserBanner) = (previous.UserName, previous.UserCover, previous.UserBanner);
         Name = UserName ?? ScannedName ?? Name;
         // This is a fresh scan (RememberScanned), so the launcher's own pictures are the Scanned ones.

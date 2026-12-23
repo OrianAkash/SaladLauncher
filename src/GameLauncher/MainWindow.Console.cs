@@ -12,9 +12,9 @@ namespace GameLauncher;
 ///   starting with --console (how "Start with Windows" starts it). The window goes full screen, the desktop
 ///   page is collapsed (so it costs nothing while hidden), and the glass backdrop is turned off under the opaque
 ///   console screen.
-/// - Turbo is on for every game started in console mode, without pausing Windows services: that needs
-///   Windows' permission prompt, which a controller can't answer (Orian's call). Leaving puts the Turbo switch
-///   back to the user's own setting.
+/// - Turbo is on for every game started in console mode (unless Game settings says Always off for it), without
+///   pausing Windows services: that needs Windows' permission prompt, which a controller can't answer (Orian's
+///   call). Leaving puts the Turbo switch back to the user's own setting.
 /// - The controller is read only while the window is in front: every frame in console mode, ten times a second
 ///   on the desktop (only to notice Menu). A game in front has it to itself.
 /// - Out: Desktop mode in the quick menu, or F11. The window comes back to the size it had.
@@ -179,6 +179,21 @@ public sealed partial class MainWindow : IConsoleHost
     private void ConsoleGamesChanged()
     {
         if (_inConsole) _console?.GamesChanged();
+    }
+
+    private CancellationTokenSource? _consoleWatch;
+
+    /// <summary>A game started in console mode without Turbo (off for that game, or in the quick menu): nothing else
+    /// follows it, and console mode still has to come back when it closes.</summary>
+    private async void FollowForConsole(Game game)
+    {
+        if (Turbo.GameFolder(game) is not { } folder) return;
+        var cancel = (_consoleWatch = new CancellationTokenSource()).Token;
+        try
+        {
+            if (await Task.Run(() => Turbo.WaitForFolderToCloseAsync(folder, cancel), cancel)) ConsoleGameClosed();
+        }
+        catch (OperationCanceledException) { } // another game was started
     }
 
     /// <summary>A game started from console mode closed: come back to the front, like a console going home.</summary>

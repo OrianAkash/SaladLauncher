@@ -200,6 +200,30 @@ public sealed partial class MainWindow
         _ = FillArtAsync(); // a new name or Steam game: its pictures, in the background
     }
 
+    /// <summary>Game settings (GameDialog): Turbo, the FPS counter and launch options for this one game.</summary>
+    private async void GameSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not Game game || _dialogOpen) return;
+        _dialogOpen = true;
+        var dialog = new GameDialog(game, TurboOn) { XamlRoot = Root.XamlRoot };
+        try { await dialog.ShowAsync(); }
+        finally { _dialogOpen = false; }
+
+        // Turbo closes apps: the first time it's wanted, for one game too, you see what it does and pick first.
+        var turbo = dialog.UseTurbo;
+        if (turbo == true && !Turbo.Settings.Chosen && !await ShowTurboSettingsAsync(turningOn: true)) turbo = game.UseTurbo;
+
+        game = _games.Find(g => g.Id == game.Id) ?? game; // a rescan meanwhile made a new copy of it
+        (game.UseTurbo, game.ShowFps) = (turbo, dialog.ShowFps);
+        if (game.IsAdded) game.Arguments = dialog.Options;
+        else game.UserArguments = dialog.Options;
+        SaveLibrary();
+
+        // Off counts at once, also when the game is running.
+        FrameRate.OwnSettingChanged(game);
+        if (turbo == false && await Task.Run(() => Turbo.IsOnFor(game))) await EndTurboAsync(early: true);
+    }
+
     private async void Remove_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not Game { IsAdded: true } g || _dialogOpen) return;

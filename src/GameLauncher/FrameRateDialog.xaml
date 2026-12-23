@@ -8,6 +8,7 @@
     x:Class="GameLauncher.FrameRateDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GameLauncher"
     Style="{StaticResource DefaultContentDialogStyle}"
     CloseButtonText="Done"
     DefaultButton="Close">
@@ -137,7 +138,6 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid MinHeight="44" Padding="14,0,14,0">
                 <Grid.ColumnDefinitions>
@@ -150,20 +150,7 @@
                               Margin="12,0,0,0" VerticalAlignment="Center"
                               AutomationProperties.Name="Show FPS in games" Toggled="ShowSwitch_Toggled" />
             </Grid>
-            <!-- Only when Windows doesn't let the launcher read frame timing yet. One button, and it says what it
-                 does next: Windows' own permission prompt follows. -->
-            <Border x:Name="PermissionLine" Grid.Row="1" Height="1" Margin="14,0,0,0" Visibility="Collapsed"
-                    Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-            <Grid x:Name="PermissionRow" Grid.Row="2" MinHeight="44" Padding="14,0,14,0" Visibility="Collapsed">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="PermissionText" Style="{StaticResource RowText}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="PermissionButton" Grid.Column="1" Content="Continue" Margin="12,0,0,0" VerticalAlignment="Center"
-                        Click="PermissionButton_Click" />
-            </Grid>
+            <local:FpsPermission x:Name="Permission" Grid.Row="1" />
         </Grid>
         <TextBlock Text="Shows over games you start here, in a window or borderless" Style="{StaticResource GroupNote}" />
 
