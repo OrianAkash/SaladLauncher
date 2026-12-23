@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
 ### Added
 
 - Quick launch: press Ctrl + Alt + G anywhere, type a few letters of a game and press Enter to play it. The game you played last is already picked, so the shortcut and Enter goes straight back to it. Initials and numbers work too: "rdr2", "gta5" or "gow". Pick another shortcut in the gear menu under Quick launch.
@@ -54,7 +56,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OrianAkash/SaladLauncher/releases/tag/v1.0.0
