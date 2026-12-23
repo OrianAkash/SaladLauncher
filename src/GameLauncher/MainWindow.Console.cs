@@ -111,7 +111,9 @@ public sealed partial class MainWindow : IConsoleHost
         Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += FirstFrame;
     }
 
-    public async void LeaveConsole()
+    public async void LeaveConsole() => await LeaveConsoleAsync();
+
+    private async Task LeaveConsoleAsync()
     {
         if (!_inConsole || _console is null) return;
         _inConsole = false;

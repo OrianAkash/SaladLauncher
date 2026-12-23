@@ -36,8 +36,8 @@ public static class Updater
         if (_velopackRan) return;
         _velopackRan = true;
         VelopackApp.Build().SetAutoApplyOnStartup(false)
-            // Uninstalling: take "Start with Windows" (console mode) out of the startup list too.
-            .OnBeforeUninstallFastCallback(_ => PcControls.StartsWithWindows = false)
+            // Uninstalling: take "Start with Windows" out of the startup list too.
+            .OnBeforeUninstallFastCallback(_ => PcControls.AtSignIn = PcControls.SignIn.Nothing)
             .Run();
     }
 

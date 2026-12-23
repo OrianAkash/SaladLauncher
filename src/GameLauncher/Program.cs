@@ -4,8 +4,8 @@ namespace GameLauncher;
 /// Starts the launcher (Salad Launcher), or with --turbo-services only the Turbo services helper (Services/Turbo.cs), which
 /// runs with admin rights, has no window and never loads the UI. --turbo-guard is the same without admin rights: it puts
 /// everything back if the launcher goes away mid game. --fps-access is the same kind of helper for the FPS
-/// counter (Services/FrameRate.cs): it adds the user to Performance Log Users and exits. Otherwise the same as the Main that the
-/// XAML compiler would generate.
+/// counter (Services/FrameRate.cs): it adds the user to Performance Log Users and exits. Otherwise, unless a launcher is
+/// already running (Services/OneCopy.cs), the same as the Main that the XAML compiler would generate.
 /// </summary>
 public static class Program
 {
@@ -23,6 +23,7 @@ public static class Program
         // Velopack handles those and exits at once. A normal start skips Velopack here, which saves about 15 ms;
         // the rest of its start work runs later in the background (Updater.CheckAsync).
         if (Services.Updater.IsHookStart(args)) Services.Updater.RunVelopack();
+        if (Services.OneCopy.HandOver(args)) return 0; // already running, maybe in the tray: that one comes up instead
         Services.Updater.PrepareProcess();
 
         WinRT.ComWrappersSupport.InitializeComWrappers();

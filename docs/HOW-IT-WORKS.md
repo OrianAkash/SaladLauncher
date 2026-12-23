@@ -11,6 +11,18 @@ The [README](../README.md) has the short version. This is the detail behind each
 - **Rescan** (or **F5**) looks for newly installed games. A rescan also runs quietly on every start.
 - **Messages** at the bottom say what just happened. Errors and warnings stay until you close them; the others leave after a few seconds, but never while the mouse is over them.
 
+## Quick launch
+
+A search box that opens over whatever is on screen, to start a game without opening the launcher first.
+
+- **Ctrl + Alt + G** opens it on the screen the mouse is on. The games you played last are listed with the first one picked, so the shortcut and **Enter** goes back to the last game. Type to search, **Arrow keys** move the pick, **Enter** or a click plays. **Esc**, the shortcut again or a click anywhere else closes it, and what you were doing comes back to the front.
+- **What it finds:** names that start with what you typed come first, then names with a word that does, then initials ("gow", "rdr2"), then words in any order, then letters anywhere in the name. Case, accents and punctuation don't matter, and Roman numerals match digits ("gta5" finds Grand Theft Auto V).
+- **The tray:** closing the window keeps the launcher in the tray, so the shortcut works, and Turbo and the FPS counter carry on with the game you are playing. Windows may tuck the icon behind the arrow next to the clock. Click it to open the launcher, right-click it for the menu, where **Quit** ends the launcher.
+- **Settings:** **Quick launch** in the gear menu. Turn the shortcut off or press it to pick other keys (Ctrl or Alt with another key), choose whether closing keeps the launcher in the tray, and whether it starts there with Windows (off at first). Starting in the tray and console mode's **Start with Windows** replace each other, since only one can happen.
+- **One at a time:** opening the launcher while it already runs brings up the one that is running.
+- **Cost:** the box is made shortly after the launcher starts and then only shown and hidden, so it is there within two frames of the shortcut. In the tray the launcher only waits to be asked. Windows itself watches for the shortcut and only tells the launcher when it is pressed, so the launcher never sees any other key.
+- Over a game in exclusive fullscreen, the box may not show or may minimize the game. Borderless and windowed games are fine.
+
 ## Adding, editing and hiding games
 
 - **Add game** (or **Ctrl+N**) adds a game the scanners can't find, like Steam's "Add a Non-Steam Game": pick it from your Start menu or **Browse** to its .exe (a shortcut or a `steam://` link works too), check the name, add launch options if it needs any, and optionally a cover and a banner picture. As you type the name, Steam games with a close name show up with their small pictures (typos are forgiven, so "sons of the forrest" finds Sons Of The Forest); picking one fixes the spelling and takes that game's pictures from Steam by its id. The art is copied into the launcher's folder, so moving the original doesn't break the tile. Added games show under **Added** in the launcher group and survive rescans.
@@ -32,7 +44,7 @@ The switch in the top bar, off by default and remembered. It makes room for a ga
 
 A full screen home for playing from the couch with a controller. Any controller Windows treats as an Xbox controller works (Xbox controllers over USB, Bluetooth or the wireless adapter, and most PC controllers in their XInput mode). The keyboard and mouse work too.
 
-- **Getting in:** the console button in the top bar, **F11**, or the **Menu** button on a controller while the launcher is in front. **Start with Windows** in the quick menu opens the launcher straight into console mode when you sign in. **Desktop mode** in the quick menu (or **F11**) goes back, to the window size you had.
+- **Getting in:** the console button in the top bar, **F11**, or the **Menu** button on a controller while the launcher is in front. **Start with Windows** in the quick menu opens the launcher straight into console mode when you sign in (instead of in the tray, if quick launch was set to that). **Desktop mode** in the quick menu (or **F11**) goes back, to the window size you had.
 - **Home:** the games you played last in a row, with a Library tile at the end. The game under the highlight shows its banner across the top of the screen, with its logo, when you last played it, and **Play** in its own color. Up from the row is the top bar; down is Play.
 - **Library:** every game as a cover, A to Z. **LB** and **RB** step through the launchers (All, Steam, Epic and so on).
 - **Search:** **Y**, the search button, or just typing on a keyboard. Every game shows at first and the list narrows as you type; names that start with what you typed come first. The on screen keyboard is laid out like a real one; **X** deletes, **Y** types a space, and **Menu** or the check key is Done.

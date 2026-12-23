@@ -108,7 +108,7 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     }
 
     /// <summary>Drops decoded art after the art paths change, so the next bind loads the new images.</summary>
-    public void ResetArt() => _cover = _hero = _logo = null;
+    public void ResetArt() => _cover = _hero = _logo = _thumb = null;
 
     /// <summary>New art arrived in the background: tiles on screen swap it in place, no grid rebuild.</summary>
     public void ArtChanged()
@@ -119,11 +119,12 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     }
 
     private static readonly System.ComponentModel.PropertyChangedEventArgs[] ArtProperties =
-        [new(nameof(Cover)), new(nameof(TileLogo)), new(nameof(TileBrush)), new(nameof(ShowsNameOnTile)), new(nameof(TileDimVisibility))];
+        [new(nameof(Cover)), new(nameof(TileLogo)), new(nameof(TileBrush)), new(nameof(ShowsNameOnTile)), new(nameof(TileDimVisibility)),
+         new(nameof(Thumb))];
 
     // ---------- Images (created lazily on the UI thread, decoded off it) ----------
 
-    private BitmapImage? _cover, _hero, _logo;
+    private BitmapImage? _cover, _hero, _logo, _thumb;
 
     /// <summary>
     /// Tile art. A portrait cover is decoded at 2x tile width, so big Steam art doesn't cost memory or
@@ -133,6 +134,12 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public ImageSource? Cover => _cover ??= CoverPath is not null ? Load(CoverPath, 320) : Load(HeroPath, 1200);
     [JsonIgnore] public ImageSource? Hero => _hero ??= Load(HeroPath, 1920);
     [JsonIgnore] public ImageSource? Logo => _logo ??= Load(LogoPath, 800);
+    /// <summary>The cover at the size of a row in quick launch (or the middle of the wide art), so opening that never
+    /// has to read a full size cover.</summary>
+    [JsonIgnore]
+    public ImageSource? Thumb => _thumb ??= Uri.TryCreate(CoverPath ?? HeroPath, UriKind.Absolute, out var uri)
+        ? new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelHeight = 48, UriSource = uri }
+        : null;
 
     private static BitmapImage? Load(string? path, int decodeWidth) =>
         path is not null && Uri.TryCreate(path, UriKind.Absolute, out var uri)

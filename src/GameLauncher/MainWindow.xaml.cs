@@ -81,25 +81,27 @@ public sealed partial class MainWindow : Window
         SetUpTopBar();
         SetUpUpdates();
         SetUpConsole();
+        SetUpQuickLaunch();
 
         // First frame: show whatever the last scan found. No disk walking yet.
         _games = GameLibrary.Sort(GameLibrary.LoadCache());
         RebuildSourceBar();
         ApplyFilter();
         App.Note($"start: {_games.Count} games from the cache, {_games.Count(g => g.CoverPath is not null || g.HeroPath is not null)} with art, build {BuildStamp()}");
-        AppWindow.Closing += (_, _) =>
-        {
-            FrameRate.Shutdown(); // the FPS counter goes with the launcher, and its session with it
-            App.Note($"window closed after {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds:0} s", wait: true);
-        };
         FrameRate.StopLeftoversLater();
 
-        Root.Loaded += async (_, _) =>
-        {
-            // Keys go somewhere from the start (typing anywhere searches), without a keyboard focus ring at launch.
-            SearchButton.Focus(FocusState.Pointer);
-            await RescanAsync(quiet: _games.Count > 0);
-        };
+        // Keys go somewhere from the start (typing anywhere searches), without a keyboard focus ring at launch.
+        // Not while it starts in the tray: that would take the front from the app in use (ComeUp does it then).
+        Root.Loaded += (_, _) => { if (AppWindow.IsVisible) SearchButton.Focus(FocusState.Pointer); };
+        AtStart(async () => await RescanAsync(quiet: _games.Count > 0));
+    }
+
+    /// <summary>Work for once the launcher is up: when the window is, or right away when it starts in the tray, where
+    /// the window may not show for hours.</summary>
+    private void AtStart(Action run)
+    {
+        if (App.StartsInTray) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => run());
+        else Root.Loaded += (_, _) => run();
     }
 
     // ---------- Windows display settings ----------
@@ -156,7 +158,7 @@ public sealed partial class MainWindow : Window
         if (_scanning) return;
         _scanning = true;
         ShowScanning(true);
-        var started = DateTime.Now;
+        var started = _lastScan = DateTime.Now;
         try
         {
             var (games, errors) = await GameLibrary.ScanAsync(_games.ToList());
@@ -178,6 +180,7 @@ public sealed partial class MainWindow : Window
             RebuildSourceBar();
             ApplyFilter(keepSelection: true);
             ConsoleGamesChanged();
+            _quick?.GamesChanged();
             _ = Task.Run(() => GameLibrary.SaveCache(games));
             _ = FillArtAsync(askAgain: !quiet); // anything still missing, in the background (Rescan asks Steam afresh)
             // Each cover's colors read ahead, so a click finds them ready (only new pictures are read).
@@ -689,7 +692,11 @@ public sealed partial class MainWindow : Window
         if (sender is FrameworkElement { ScaleTransition: null } button) AddPressFeedback(button);
     }
 
-    private async void Launch(Game game)
+    private async void Launch(Game game) => await LaunchAsync(game);
+
+    /// <summary>Starts a game. From quick launch (<paramref name="quick"/>), the window may be in the tray and stays as
+    /// it is there, and what went wrong is returned for the search box to say.</summary>
+    private async Task<string?> LaunchAsync(Game game, bool quick = false)
     {
         var turbo = await BeginTurboAsync(game); // first, so Windows asks for permission before the game takes the screen
         try
@@ -701,16 +708,24 @@ public sealed partial class MainWindow : Window
             _games = GameLibrary.Sort(_games);
             _ = Task.Run(() => GameLibrary.SaveCache(_games));
             // Console mode says so in its own way, and stays where it is behind the game, ready for when it closes.
-            if (_inConsole) return;
-            ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
-            if (MinimizeToggle.IsChecked && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+            if (_inConsole) return null;
+            if (AppWindow.IsVisible)
+            {
+                ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
+                if (MinimizeToggle.IsChecked && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+            }
             SearchBox.Text = "";
             ApplyFilter();
+            return null;
         }
         catch (Exception ex)
         {
             if (turbo is not null && Turbo.Active) await EndTurboAsync(early: false); // nothing to make room for
-            ShowToast($"Could not launch {game.Name}", Plain(ex.Message), InfoBarSeverity.Error);
+            App.Note($"could not launch {game.Id}: {ex.Message}");
+            // Windows' own words ("The system cannot find the file specified"), without .NET's paths around them.
+            var why = Plain(ex is System.ComponentModel.Win32Exception w ? new System.ComponentModel.Win32Exception(w.NativeErrorCode).Message : ex.Message);
+            if (!quick) ShowToast($"Could not launch {game.Name}", why, InfoBarSeverity.Error);
+            return why;
         }
     }
 

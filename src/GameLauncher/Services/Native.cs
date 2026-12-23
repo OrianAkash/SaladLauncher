@@ -18,6 +18,16 @@ internal static unsafe partial class Native
     /// <summary>The exe's own icon (the compiler stores ApplicationIcon as resource 32512), shared, so never freed.</summary>
     internal static nint AppIcon() => LoadImage(GetModuleHandle(0), 32512, 1 /* IMAGE_ICON */, 0, 0, 0x8040 /* LR_SHARED | LR_DEFAULTSIZE */);
 
+    private static readonly Dictionary<int, nint> SizedIcons = [];
+
+    /// <summary>The same icon at one size, for the tray. Not shared: Windows hands every shared size the first one loaded.</summary>
+    internal static nint AppIcon(int size)
+    {
+        if (!SizedIcons.TryGetValue(size, out var icon))
+            SizedIcons[size] = icon = LoadImage(GetModuleHandle(0), 32512, 1 /* IMAGE_ICON */, size, size, 0);
+        return icon;
+    }
+
     // ---------- Processes ----------
 
     private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -164,6 +174,57 @@ internal static unsafe partial class Native
     }
 
     public static bool IsInFront(nint window) => GetForegroundWindow() == window;
+
+    /// <summary>The window in front, 0 if there is none.</summary>
+    public static nint InFront() => GetForegroundWindow();
+
+    /// <summary>Gives the front to another window. Only works while this program has it.</summary>
+    public static void GiveFront(nint window) => SetForegroundWindow(window);
+
+    // ---------- Quick launch's window ----------
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(nint window, uint attribute, in int value, uint size);
+
+    /// <summary>Rounded corners (Windows 11) on a window without a title bar, which would be square.</summary>
+    public static void RoundCorners(nint window) => DwmSetWindowAttribute(window, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, 2 /* DWMWCP_ROUND */, 4);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static partial nint GetWindowLong(nint window, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static partial nint SetWindowLong(nint window, int index, nint value);
+
+    /// <summary>Closes the menu that is open on this thread, if there is one.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EndMenu();
+
+    /// <summary>Keeps a window out of the taskbar and Alt+Tab. AppWindow.IsShownInSwitchers asks Explorer to do it, which
+    /// throws while the taskbar isn't there yet, such as when the launcher starts with Windows.</summary>
+    public static void KeepOutOfTaskbar(nint window) =>
+        SetWindowLong(window, -20 /* GWL_EXSTYLE */, (GetWindowLong(window, -20) | 0x80 /* WS_EX_TOOLWINDOW */) & ~(nint)0x40000 /* WS_EX_APPWINDOW */);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint { public int X, Y; }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromPoint(ScreenPoint point, uint flags);
+
+    [LibraryImport("shcore.dll")]
+    private static partial int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
+    /// <summary>Where the mouse is, in screen pixels, and the scaling of the screen it is on (1 at 100%).</summary>
+    public static (int X, int Y, double Scale) Cursor()
+    {
+        GetCursorPos(out var at);
+        var scale = GetDpiForMonitor(MonitorFromPoint(at, 2 /* nearest */), 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
+        return (at.X, at.Y, scale);
+    }
 
     /// <summary>The process that owns the window in front, 0 if there is none.</summary>
     public static int FrontProcess()

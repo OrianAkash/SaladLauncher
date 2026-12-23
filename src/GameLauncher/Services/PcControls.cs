@@ -117,23 +117,27 @@ internal static unsafe partial class PcControls
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "Salad Launcher";
 
-    /// <summary>Starts Salad Launcher in console mode when you sign in to Windows (your own startup list,
-    /// no admin rights, and it shows in Task Manager's Startup apps like any other).</summary>
-    public static bool StartsWithWindows
+    public enum SignIn { Nothing, Console, Tray }
+
+    /// <summary>What Salad Launcher does when you sign in to Windows: nothing, open in console mode (its quick menu),
+    /// or wait in the tray for the shortcut (quick launch's settings). One or the other: it is one line in your own
+    /// startup list, no admin rights, and it shows in Task Manager's Startup apps like any other.</summary>
+    public static SignIn AtSignIn
     {
         get
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(RunValue) is string command
-                   && command.Contains(Environment.ProcessPath!, StringComparison.OrdinalIgnoreCase);
+            if (key?.GetValue(RunValue) is not string command
+                || !command.Contains(Environment.ProcessPath!, StringComparison.OrdinalIgnoreCase)) return SignIn.Nothing;
+            return command.EndsWith(TrayArgument, StringComparison.Ordinal) ? SignIn.Tray : SignIn.Console;
         }
         set
         {
             try
             {
                 using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey, writable: true);
-                if (value) key.SetValue(RunValue, $"\"{Environment.ProcessPath}\" {ConsoleArgument}");
-                else key.DeleteValue(RunValue, throwOnMissingValue: false);
+                if (value == SignIn.Nothing) key.DeleteValue(RunValue, throwOnMissingValue: false);
+                else key.SetValue(RunValue, $"\"{Environment.ProcessPath}\" {(value == SignIn.Tray ? TrayArgument : ConsoleArgument)}");
             }
             catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
         }
@@ -141,6 +145,9 @@ internal static unsafe partial class PcControls
 
     /// <summary>On the command line: open straight into console mode.</summary>
     public const string ConsoleArgument = "--console";
+
+    /// <summary>On the command line: start in the tray, with no window until it is asked for.</summary>
+    public const string TrayArgument = "--tray";
 
     // ---------- Console mode's own settings ----------
 

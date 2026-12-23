@@ -43,6 +43,10 @@ The installed launcher checks the [Releases](https://github.com/OrianAkash/Salad
 - **Hide** a game with **Delete**, and **Ctrl+Z** brings it back. Hidden games can be shown again from the gear menu. Nothing on your PC is ever deleted.
 - **Rescan** (**F5**) looks for newly installed games. It also runs by itself every time the launcher opens.
 
+### Quick launch
+
+Press **Ctrl + Alt + G** anywhere, type a few letters of a game (initials work too, like "rdr2") and press **Enter**. The game you played last is already picked. Closing the launcher keeps it in the tray so the shortcut works; right-click its tray icon to quit. The shortcut, the tray and starting with Windows are in the gear menu under **Quick launch**.
+
 ### Console mode
 
 Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Turbo is on for every game you start there, and **Start with Windows** in its quick menu boots straight into it.

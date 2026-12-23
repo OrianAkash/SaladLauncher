@@ -529,6 +529,7 @@
                             <ToggleMenuFlyoutItem x:Name="ShowHiddenToggle" Text="Show hidden games" Click="ShowHidden_Click" />
                             <MenuFlyoutItem Text="Turbo settings" Click="TurboSettings_Click" />
                             <MenuFlyoutItem Text="FPS counter" Click="FrameRateSettings_Click" />
+                            <MenuFlyoutItem Text="Quick launch" Click="QuickSettings_Click" />
                             <!-- "Restart to update" once a new version is in; gone in a copy that isn't installed. -->
                             <MenuFlyoutItem x:Name="UpdateMenuItem" Text="Check for updates" Click="UpdateMenuItem_Click" />
                         </MenuFlyout>

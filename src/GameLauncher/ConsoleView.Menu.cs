@@ -117,7 +117,7 @@ public sealed partial class ConsoleView
         MenuItem.Turbo => _host.ConsoleTurbo,
         MenuItem.Fps => FrameRate.Settings.On,
         MenuItem.Sounds => UiSound.On,
-        MenuItem.StartWithWindows => PcControls.StartsWithWindows,
+        MenuItem.StartWithWindows => PcControls.AtSignIn == PcControls.SignIn.Console,
         _ => false,
     };
 
@@ -162,7 +162,7 @@ public sealed partial class ConsoleView
         CloseAsk();
         var volume = PcControls.Volume();
         (_volumeKnown, _volume) = volume is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0);
-        _startsWithWindows = PcControls.StartsWithWindows;
+        _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
         _menuIndex = 0;
         RefreshMenu();
         Tick();
@@ -243,8 +243,8 @@ public sealed partial class ConsoleView
                 PcControls.SaveSettings();
                 break;
             case MenuItem.StartWithWindows:
-                PcControls.StartsWithWindows = !_startsWithWindows;
-                _startsWithWindows = PcControls.StartsWithWindows;
+                PcControls.AtSignIn = _startsWithWindows ? PcControls.SignIn.Nothing : PcControls.SignIn.Console;
+                _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
                 break;
             case MenuItem.Volume:
                 return; // left and right

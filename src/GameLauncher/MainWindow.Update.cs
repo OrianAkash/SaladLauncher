@@ -10,7 +10,7 @@ namespace GameLauncher;
 /// the first frame and the startup scan never share the PC with it, then every six hours while it stays open. A
 /// new version downloads in the background; once it is in, the Update button fades into the top bar and a toast
 /// says so once. Nothing installs until Update (or Restart on the toast) is pressed. While the launcher is
-/// minimized, someone is probably playing: checks wait until the window is back.
+/// minimized or in the tray, someone is probably playing: checks wait until the window is back.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     private void RequestUpdateCheck()
     {
         if (_updateReady || Updater.IsInstalled == false) return;
-        if (IsMinimized) _updateCheckDue = true; // checked when the window comes back
+        if (IsMinimized || !AppWindow.IsVisible) _updateCheckDue = true; // checked when the window comes back
         else _ = CheckForUpdateAsync(asked: false);
     }
 
@@ -140,6 +140,6 @@ public sealed partial class MainWindow
         }
         // Closed the normal way (the window's own closing steps run), then the updater swaps versions and
         // starts the new one. A Turbo session carries on: the new launcher picks it up on start.
-        Close();
+        Quit();
     }
 }

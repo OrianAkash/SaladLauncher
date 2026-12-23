@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick launch: a search box over whatever is on screen. Frosted glass like the window (set in code, so it can
+     follow "Transparency effects"), one field, and the games under it as rows: cover, name, launcher. The picked row
+     has the only fill, and Enter plays it. The window keeps one size, so nothing moves while you type. -->
+<Window
+    x:Class="GameLauncher.QuickWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:GameLauncher.Models"
+    Title="Salad Launcher quick launch">
+
+    <Grid x:Name="Root" PreviewKeyDown="Root_PreviewKeyDown">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="ContrastWindowFill" Color="Transparent" />
+                        <SolidColorBrush x:Key="Line" Color="#14FFFFFF" />
+                        <SolidColorBrush x:Key="FieldHint" Color="#66FFFFFF" />
+                        <SolidColorBrush x:Key="RowHover" Color="#0FFFFFFF" />
+                        <SolidColorBrush x:Key="RowPicked" Color="#24FFFFFF" />
+                        <SolidColorBrush x:Key="RowPickedText" Color="{ThemeResource TextFillColorPrimary}" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="ContrastWindowFill" Color="{ThemeResource SystemColorWindowColor}" />
+                        <SolidColorBrush x:Key="Line" Color="{ThemeResource SystemColorWindowTextColor}" />
+                        <SolidColorBrush x:Key="FieldHint" Color="{ThemeResource SystemColorGrayTextColor}" />
+                        <SolidColorBrush x:Key="RowHover" Color="{ThemeResource SystemColorHighlightColor}" />
+                        <SolidColorBrush x:Key="RowPicked" Color="{ThemeResource SystemColorHighlightColor}" />
+                        <SolidColorBrush x:Key="RowPickedText" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+
+                <!-- The field draws nothing of its own: the whole window is the search box. -->
+                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+
+                <Style x:Key="RowStyle" TargetType="ListViewItem">
+                    <Setter Property="MinHeight" Value="60" />
+                    <Setter Property="Margin" Value="0" />
+                    <Setter Property="Padding" Value="12,0,16,0" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                    <Setter Property="IsTabStop" Value="False" />
+                    <Setter Property="AllowFocusOnInteraction" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListViewItem">
+                                <ListViewItemPresenter
+                                    SelectionCheckMarkVisualEnabled="False"
+                                    SelectionIndicatorVisualEnabled="False"
+                                    CheckMode="Overlay"
+                                    Background="Transparent"
+                                    PointerOverBackground="{ThemeResource RowHover}"
+                                    PressedBackground="{ThemeResource RowHover}"
+                                    SelectedBackground="{ThemeResource RowPicked}"
+                                    SelectedPointerOverBackground="{ThemeResource RowPicked}"
+                                    SelectedPressedBackground="{ThemeResource RowPicked}"
+                                    PointerOverForeground="{ThemeResource RowPickedText}"
+                                    SelectedForeground="{ThemeResource RowPickedText}"
+                                    CornerRadius="10"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                    ContentMargin="{TemplateBinding Padding}" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ResourceDictionary>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64" />
+            <RowDefinition Height="1" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Rectangle Grid.RowSpan="3" Fill="{ThemeResource ContrastWindowFill}" IsHitTestVisible="False" />
+
+        <FontIcon Glyph="&#xE721;" FontSize="18" Width="18" Margin="26,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                  IsHitTestVisible="False" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <!-- Not the field's own placeholder: it sits higher than the text that takes its place, which shows at this size. -->
+        <TextBlock x:Name="Hint" Text="Search" FontSize="20" Margin="60,22,0,0" IsHitTestVisible="False"
+                   Foreground="{ThemeResource FieldHint}" AutomationProperties.AccessibilityView="Raw" />
+        <TextBox x:Name="SearchBox" FontSize="20" BorderThickness="0" Padding="60,20,24,12" VerticalAlignment="Stretch"
+                 IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                 TextChanged="SearchBox_TextChanged"
+                 TextCompositionStarted="SearchBox_TextCompositionStarted" TextCompositionEnded="SearchBox_TextCompositionEnded"
+                 AutomationProperties.Name="Search games" />
+
+        <Rectangle Grid.Row="1" Fill="{ThemeResource Line}" />
+
+        <!-- A click plays: a row here is a pick from a short list you just asked for, not a cover you are browsing. -->
+        <ListView x:Name="List" Grid.Row="2" Margin="0,8" Padding="8,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="List_ItemClick"
+                  IsTabStop="False" ItemContainerStyle="{StaticResource RowStyle}" AutomationProperties.Name="Games">
+            <ListView.ItemContainerTransitions>
+                <TransitionCollection />
+            </ListView.ItemContainerTransitions>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="models:Game">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="32" Height="48" CornerRadius="4" Background="{x:Bind TileBrush, Mode=OneWay}">
+                            <Image Source="{x:Bind Thumb, Mode=OneWay}" Stretch="UniformToFill"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Name}" Style="{StaticResource NameText}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" MaxLines="2" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind SourceLabel}" Style="{StaticResource LabelText}" FontSize="11"
+                                   VerticalAlignment="Center" Opacity="0.6" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <!-- Nothing to show, or a game that would not start -->
+        <StackPanel x:Name="Message" Grid.Row="2" MaxWidth="440" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive">
+            <TextBlock x:Name="MessageTitle" Style="{StaticResource HeadingText}" FontSize="22" TextAlignment="Center" />
+            <TextBlock x:Name="MessageBody" Style="{StaticResource BodyText}" TextAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+    </Grid>
+</Window>

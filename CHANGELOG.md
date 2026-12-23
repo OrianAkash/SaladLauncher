@@ -4,6 +4,16 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Quick launch: press Ctrl + Alt + G anywhere, type a few letters of a game and press Enter to play it. The game you played last is already picked, so the shortcut and Enter goes straight back to it. Initials and numbers work too: "rdr2", "gta5" or "gow". Pick another shortcut in the gear menu under Quick launch.
+- The launcher stays in the tray when you close its window, so the shortcut keeps working. Click its icon to open it, or right click it to quit. It can also start there with Windows. Both are in the gear menu under Quick launch.
+
+### Changed
+
+- Only one launcher runs at a time: opening it again brings up the one already running.
+- A game that can't be started now says why in Windows' own words, without file paths around it.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

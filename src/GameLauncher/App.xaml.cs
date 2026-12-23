@@ -9,6 +9,9 @@ public partial class App : Application
     public static readonly string DataDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
 
+    /// <summary>Started with Windows to wait in the tray: no window until it is asked for.</summary>
+    public static readonly bool StartsInTray = Environment.GetCommandLineArgs().Contains(Services.PcControls.TrayArgument);
+
     public App()
     {
         InitializeComponent();
@@ -20,7 +23,7 @@ public partial class App : Application
         try
         {
             _window = new MainWindow();
-            _window.Activate();
+            if (!StartsInTray) _window.Activate();
         }
         catch (Exception ex)
         {

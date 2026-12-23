@@ -32,11 +32,11 @@ public sealed partial class MainWindow
             new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _turboByPointer = true), handledEventsToo: true);
         TurboSwitch.PreviewKeyDown += (_, _) => _turboByPointer = false;
         TurboSwitch.Loaded += (_, _) => PlaceTurboKnob(animate: false);
-        Root.Loaded += async (_, _) =>
+        AtStart(async () =>
         {
             // A session the launcher didn't finish: its game is still running (follow it again), or put it all back.
             if (await Task.Run(Turbo.Recover)) WatchTurbo();
-        };
+        });
     }
 
     private void SetTurboSwitch(bool on)
