@@ -21,20 +21,16 @@ namespace GameLauncher.Services;
 /// </summary>
 public static partial class ArtLibrary
 {
-    private static readonly string DataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
-    private static readonly string ArtDir = Path.Combine(DataDir, "art");
+    private static readonly string ArtDir = Path.Combine(App.DataDir, "art");
     private static readonly string FoundDir = Path.Combine(ArtDir, "store");
     private static readonly string MadeDir = Path.Combine(ArtDir, "made");
     private static readonly string ScenesDir = Path.Combine(ArtDir, "scenes");
-    private static readonly string RecordsFile = Path.Combine(DataDir, "art.json");
+    private static readonly string RecordsFile = Path.Combine(App.DataDir, "art.json");
 
     private static readonly Lock Gate = new();
     private static Dictionary<string, ArtRecord>? _records;
     /// <summary>art.json is there but couldn't be read (another program has it open): nothing is saved over it.</summary>
     private static bool _recordsUnread;
-    /// <summary>The records came from art.json as it is, so files they don't name are really left over.</summary>
-    private static bool _recordsTrusted;
 
     // ---------- Filling games from what was found or made ----------
 
@@ -49,7 +45,11 @@ public static partial class ArtLibrary
              .Where(w => !w.HasCover || !w.HasHero || !w.HasLogo)
              .ToList();
 
-    private static bool Own(string? path) => path is not null && !IsOurs(path);
+    /// <summary>A picture from the game's launcher (the scan just found it there), or one you picked, unless the
+    /// launcher's copy of that is gone.</summary>
+    private static bool Own(string? path) =>
+        path is not null && !IsOurs(path)
+        && (!path.StartsWith(ArtDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || File.Exists(path));
 
     private static bool IsOurs(string path) =>
         path.StartsWith(FoundDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
@@ -84,7 +84,7 @@ public static partial class ArtLibrary
 
     private static string? Pick(string? current, string? found, string? made)
     {
-        if (current is not null && !IsOurs(current)) return current; // the game's own art
+        if (Own(current)) return current; // the game's own art
         if (found is not null && File.Exists(found)) return found;
         if (made is not null && File.Exists(made)) return made;
         return current is not null && File.Exists(current) ? current : null;
@@ -110,62 +110,144 @@ public static partial class ArtLibrary
 
     /// <summary>
     /// Finds each game on the Steam store and downloads what it is missing. A game Steam doesn't sell is
-    /// asked about again only after two weeks, unless <paramref name="askAgain"/> (Rescan). Only a clear answer
-    /// from Steam counts as asked: errors and an unreachable store leave the game to try again next time.
-    /// Returns how many games got art. Throws HttpRequestException or TaskCanceledException when Steam can't
-    /// be reached (what was saved so far stays).
+    /// asked about again only after two weeks, unless <paramref name="askAgain"/> (Rescan). A picture that was
+    /// found before and is gone from the disk is always fetched again, and only a clear answer from Steam counts
+    /// as asked: whatever it failed to answer is asked for again next time.
     /// </summary>
-    public static async Task<int> FindAsync(IReadOnlyList<Wanted> games, bool askAgain = false)
+    /// <param name="onFound">Called when pictures have arrived: first for the games whose Steam game is known, which
+    /// takes a moment, then for the ones that had to be searched for by name.</param>
+    /// <returns>How many games got art, and what went wrong if Steam didn't answer everything (worth another try soon).</returns>
+    public static async Task<(int Found, string? Failed)> FindAsync(IReadOnlyList<Wanted> games, bool askAgain, Action onFound)
     {
-        // 1. Which Steam game each one is.
-        var apps = new List<(Wanted Game, ArtRecord Record, uint AppId)>();
-        foreach (var game in games)
-        {
-            ArtRecord record;
-            lock (Gate) record = Record(game.Id);
-            var needs = (!game.HasCover && !Exists(record.Cover)) || (!game.HasHero && !Exists(record.Hero))
-                        || (!game.HasLogo && !Exists(record.Logo));
-            if (!needs || (!askAgain && record.AskedOn > DateTime.UtcNow - AskAgainAfter)) continue;
-
-            var appId = record.SteamAppId ?? SteamAppId(game.Id) ?? await SearchAsync(game.Name).ConfigureAwait(false);
-            if (appId is { } id) apps.Add((game, record, id));
-            else lock (Gate) { Record(game.Id).AskedOn = DateTime.UtcNow; SaveRecords(); }
-        }
-        if (apps.Count == 0) return 0;
-
-        // 2. Where their pictures are, for all of them in one request.
-        var assets = await AssetsAsync(apps.Select(a => a.AppId).Distinct()).ConfigureAwait(false);
-        if (assets is null) return 0; // no clear answer: nothing is marked, so it is all asked again next time
-
-        // 3. The pictures each one is missing.
-        var got = 0;
-        foreach (var (game, record, appId) in apps)
-        {
-            string? cover = null, hero = null, logo = null;
-            if (assets.TryGetValue(appId, out var a))
+        var known = new List<(Wanted Game, uint AppId)>();
+        var unknown = new List<Wanted>();
+        lock (Gate)
+            foreach (var game in games)
             {
-                if (!game.HasCover && !Exists(record.Cover))
-                    cover = await DownloadAsync(game.Id, "cover", a.Url("library_capsule_2x") ?? a.Url("library_capsule")).ConfigureAwait(false);
-                if (!game.HasHero && !Exists(record.Hero))
-                    hero = await DownloadAsync(game.Id, "banner", a.Url("library_hero")).ConfigureAwait(false);
-                // The title logo isn't in the store's list; older games keep it under a fixed name.
-                if (!game.HasLogo && !Exists(record.Logo))
-                    logo = await DownloadAsync(game.Id, "logo", $"{Images}steam/apps/{appId}/logo.png").ConfigureAwait(false);
+                var r = Record(game.Id);
+                bool cover = !game.HasCover && !Exists(r.Cover), hero = !game.HasHero && !Exists(r.Hero),
+                     logo = !game.HasLogo && !Exists(r.Logo);
+                if (!cover && !hero && !logo) continue;
+                var lost = (cover && r.Cover is not null) || (hero && r.Hero is not null) || (logo && r.Logo is not null);
+                if (!lost && !askAgain && r.AskedOn > DateTime.UtcNow - AskAgainAfter) continue;
+                if ((r.SteamAppId ?? SteamAppId(game.Id)) is { } id) known.Add((game, id));
+                else unknown.Add(game);
             }
+
+        var (found, failed) = await FetchAsync(known).ConfigureAwait(false);
+        if (found > 0) onFound();
+
+        // Which Steam game each of the others is. One that fails doesn't stop the rest; when three did, Steam is
+        // busy or out of reach, and the ones left are for next time too.
+        var matched = new List<(Wanted Game, uint AppId)>();
+        var unanswered = new List<string>();
+        for (var i = 0; i < unknown.Count; i++)
+        {
+            if (unanswered.Count == 3)
+            {
+                unanswered.AddRange(unknown.Skip(i).Select(g => g.Id));
+                break;
+            }
+            try
+            {
+                if (await SearchAsync(unknown[i].Name).ConfigureAwait(false) is { } id) matched.Add((unknown[i], id));
+                else Update([unknown[i].Id], r => r.AskedOn = DateTime.UtcNow);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                failed ??= e.Message;
+                unanswered.Add(unknown[i].Id);
+            }
+        }
+        if (unanswered.Count > 0) Update(unanswered, r => r.AskedOn = null);
+        var (more, failedToo) = await FetchAsync(matched).ConfigureAwait(false);
+        if (more > 0) onFound();
+        return (found + more, failed ?? failedToo);
+    }
+
+    /// <summary>Downloads the pictures these games are missing. Returns how many games got any, and what went wrong if
+    /// something did: the others still get theirs.</summary>
+    private static async Task<(int Found, string? Failed)> FetchAsync(List<(Wanted Game, uint AppId)> games)
+    {
+        if (games.Count == 0) return (0, null);
+
+        // Where their pictures are, for all of them in one request.
+        Dictionary<uint, Assets>? assets = null;
+        string? failed = null;
+        try { assets = await AssetsAsync(games.Select(g => g.AppId).Distinct()).ConfigureAwait(false); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { failed = e.Message; }
+        if (assets is null)
+        {
             lock (Gate)
             {
-                // Fetched again: the records may have been read afresh while this downloaded.
-                var r = Record(game.Id);
-                r.SteamAppId = appId;
-                r.AskedOn = DateTime.UtcNow;
-                r.Cover = cover ?? r.Cover;
-                r.Hero = hero ?? r.Hero;
-                r.Logo = logo ?? r.Logo;
+                ForgetRecords();
+                foreach (var (game, appId) in games)
+                {
+                    var r = Record(game.Id);
+                    (r.SteamAppId, r.AskedOn) = (appId, null); // the name search is done, the pictures are not
+                }
                 SaveRecords();
             }
-            if (cover is not null || hero is not null || logo is not null) got++;
+            return (0, failed ?? "Steam gave no list of pictures");
         }
-        return got;
+
+        var got = 0;
+        foreach (var (game, appId) in games)
+        {
+            string? cover, hero, logo;
+            lock (Gate) { var r = Record(game.Id); (cover, hero, logo) = (r.Cover, r.Hero, r.Logo); }
+            var answered = assets.TryGetValue(appId, out var a);
+            if (!answered) failed ??= $"Steam said nothing about {appId}";
+            var any = false;
+
+            // The picture that is there, a new one, or null when Steam has none.
+            async Task<string?> GetAsync(bool has, string? current, string kind, string? url)
+            {
+                if (has || Exists(current)) return current;
+                try
+                {
+                    var path = await DownloadAsync(game.Id, kind, url).ConfigureAwait(false);
+                    any |= path is not null;
+                    return path;
+                }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+                {
+                    answered = false;
+                    failed ??= e.Message;
+                    return current; // a lost picture stays on record, so it is known to exist
+                }
+            }
+            if (a is not null)
+            {
+                cover = await GetAsync(game.HasCover, cover, "cover", a.Url("library_capsule_2x") ?? a.Url("library_capsule")).ConfigureAwait(false);
+                hero = await GetAsync(game.HasHero, hero, "banner", a.Url("library_hero")).ConfigureAwait(false);
+                // The title logo isn't in the store's list; older games keep it under a fixed name.
+                logo = await GetAsync(game.HasLogo, logo, "logo", $"{Images}steam/apps/{appId}/logo.png").ConfigureAwait(false);
+            }
+            Update([game.Id], r =>
+            {
+                if (r.SteamAppId is { } picked && picked != appId) return; // another Steam game was picked for it meanwhile (Link)
+                r.SteamAppId = appId;
+                r.AskedOn = answered ? DateTime.UtcNow : null;
+                (r.Cover, r.Hero, r.Logo) = (cover, hero, logo);
+            });
+            if (any) got++;
+        }
+        return (got, failed);
+    }
+
+    /// <summary>
+    /// Changes records and saves them, on top of what art.json says now: another launcher (the installed one and one
+    /// being tried out) may have written to it since, and what that one found must not be lost.
+    /// </summary>
+    private static void Update(List<string> gameIds, Action<ArtRecord> change)
+    {
+        lock (Gate)
+        {
+            ForgetRecords();
+            foreach (var id in gameIds) change(Record(id));
+            SaveRecords();
+        }
     }
 
     private static bool Exists(string? path) => path is not null && File.Exists(path);
@@ -288,7 +370,8 @@ public static partial class ArtLibrary
             files.TryGetValue(kind, out var file) ? Images + format.Replace("${FILENAME}", file, StringComparison.Ordinal) : null;
     }
 
-    /// <summary>Null when Steam gave no usable answer, so nothing should be marked as asked.</summary>
+    /// <summary>Null when Steam gave no usable answer, so nothing should be marked as asked. The same goes for a game
+    /// that isn't in the answer.</summary>
     private static async Task<Dictionary<uint, Assets>?> AssetsAsync(IEnumerable<uint> appIds)
     {
         var request = "{\"ids\":[" + string.Join(",", appIds.Select(id => $"{{\"appid\":{id}}}"))
@@ -300,10 +383,13 @@ public static partial class ArtLibrary
             return null;
         foreach (var item in storeItems.EnumerateArray())
         {
-            if (Num(item, "appid") is not { } appId || item.ValueKind != JsonValueKind.Object
-                || !item.TryGetProperty("assets", out var assets) || Str(assets, "asset_url_format") is not { } format)
-                continue;
+            if (Num(item, "appid") is not { } appId || Num(item, "success") != 1) continue;
             var files = new Dictionary<string, string>();
+            if (!item.TryGetProperty("assets", out var assets) || Str(assets, "asset_url_format") is not { } format)
+            {
+                result[appId] = new Assets("", files); // on Steam, without pictures
+                continue;
+            }
             foreach (var p in assets.EnumerateObject())
                 if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { } v) files[p.Name] = v;
             result[appId] = new Assets(format, files);
@@ -339,7 +425,9 @@ public static partial class ArtLibrary
 
     /// <summary>
     /// Saves one picture into the launcher's art folder. Only from Steam's image servers, only real images
-    /// (checked by their first bytes, not the name), at most 20 MB. Missing pictures (404) are skipped.
+    /// (checked by their first bytes, not the name), at most 20 MB. Null when Steam has no such picture (404).
+    /// Throws HttpRequestException or TaskCanceledException when it couldn't be fetched, and IOException when it
+    /// couldn't be saved, so that is never taken for a game without one.
     /// </summary>
     private static async Task<string?> DownloadAsync(string gameId, string kind, string? url, string? into = null,
                                                    CancellationToken cancel = default)
@@ -348,7 +436,9 @@ public static partial class ArtLibrary
             || !uri.Host.EndsWith(".steamstatic.com", StringComparison.OrdinalIgnoreCase))
             return null;
         using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 20_000_000) return null;
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Steam's image server answered {(int)response.StatusCode}");
+        if (response.Content.Headers.ContentLength > 20_000_000) return null;
         var bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
         if (bytes.Length > 20_000_000 || ImageType(bytes) is not { } ext) return null;
         try
@@ -359,7 +449,7 @@ public static partial class ArtLibrary
             await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
             return path;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        catch (UnauthorizedAccessException e) { throw new IOException(e.Message, e); }
     }
 
     private static string? ImageType(byte[] b) =>
@@ -373,19 +463,18 @@ public static partial class ArtLibrary
     /// <summary>
     /// For games with no cover and no banner at all: finds the game's program, takes its icon, and makes a
     /// cover (the icon on a soft blur of its own colors) and a banner (the blur alone). Each game is tried
-    /// once. Returns how many games got art.
+    /// once, and again if what was made is gone. Returns how many games got art.
     /// </summary>
-    public static async Task<int> MakeAsync(IReadOnlyList<Wanted> games, bool again)
+    public static async Task<int> MakeAsync(IReadOnlyList<Wanted> games)
     {
         var made = 0;
         foreach (var game in games)
         {
             if (game.HasCover || game.HasHero) continue;
-            ArtRecord record;
             lock (Gate)
             {
-                record = Record(game.Id);
-                if (Exists(record.Cover) || (record.Made && !again)) continue;
+                var r = Record(game.Id);
+                if (Exists(r.Cover) || (r.Made && (r.MadeCover is null || Exists(r.MadeCover)))) continue;
             }
             (string Cover, string Hero)? art = null;
             try
@@ -394,13 +483,11 @@ public static partial class ArtLibrary
                     art = await MakeFromIconAsync(game.Id, program).ConfigureAwait(false);
             }
             catch (Exception) { art = null; } // no readable icon: the colored tile with the name stays
-            lock (Gate)
+            Update([game.Id], r =>
             {
-                var r = Record(game.Id); // again: the records may have been read afresh meanwhile
                 r.Made = true;
-                if (art is { } a) (r.MadeCover, r.MadeHero) = (a.Cover, a.Hero);
-                SaveRecords();
-            }
+                (r.MadeCover, r.MadeHero) = (art?.Cover, art?.Hero);
+            });
             if (art is not null) made++;
         }
         return made;
@@ -656,31 +743,7 @@ public static partial class ArtLibrary
     private static void ForgetRecords()
     {
         _records = null;
-        _recordsUnread = _recordsTrusted = false;
-    }
-
-    /// <summary>
-    /// Deletes pictures in the launcher's own art folders that no record points to any more (left by two
-    /// launcher windows filling at once, say). Only files older than an hour, so a download in progress
-    /// elsewhere is never caught.
-    /// </summary>
-    public static void Prune()
-    {
-        HashSet<string> kept;
-        lock (Gate)
-        {
-            var records = Records();
-            if (!_recordsTrusted) return; // an unreadable or damaged list can't tell kept files from left over ones
-            kept = records.Values.SelectMany(r => new[] { r.Cover, r.Hero, r.Logo, r.MadeCover, r.MadeHero }.Concat(r.Scenes ?? []))
-                          .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
-        foreach (var dir in new[] { FoundDir, MadeDir, ScenesDir })
-        {
-            if (!Directory.Exists(dir)) continue;
-            foreach (var file in Directory.EnumerateFiles(dir))
-                if (!kept.Contains(file) && File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddHours(-1))
-                    try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
+        _recordsUnread = false;
     }
 
     /// <summary>
@@ -721,7 +784,6 @@ public static partial class ArtLibrary
                 if (!File.Exists(RecordsFile)) break;
                 using var fs = File.OpenRead(RecordsFile);
                 _records = JsonSerializer.Deserialize(fs, ArtJsonContext.Default.DictionaryStringArtRecord);
-                _recordsTrusted = _records is not null;
                 break;
             }
             catch (IOException) { locked = true; Thread.Sleep(40); }
@@ -743,7 +805,7 @@ public static partial class ArtLibrary
         if (record.Version < ArtRecord.Current)
         {
             // Asked or made by older code, which could mark a game as asked when Steam only failed to
-            // answer: try once more, and from then on the two weeks hold.
+            // answer or a picture failed to download: try once more, and from then on the two weeks hold.
             record.AskedOn = null;
             if (!Exists(record.MadeCover)) record.Made = false; // made art that is there stays
             record.Version = ArtRecord.Current;
@@ -757,7 +819,7 @@ public static partial class ArtLibrary
         if (_recordsUnread) return; // saving now would replace every record with only the new ones
         try
         {
-            Directory.CreateDirectory(DataDir);
+            Directory.CreateDirectory(App.DataDir);
             var tmp = RecordsFile + ".tmp";
             using (var fs = File.Create(tmp))
                 JsonSerializer.Serialize(fs, Records(), ArtJsonContext.Default.DictionaryStringArtRecord);
@@ -790,7 +852,7 @@ public sealed class ArtRecord
     public Dictionary<string, float>? SceneBars { get; set; }
     /// <summary>Which version of the art code last asked and made; older answers are tried again once.</summary>
     public int Version { get; set; }
-    public const int Current = 2;
+    public const int Current = 3;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = false, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault)]
