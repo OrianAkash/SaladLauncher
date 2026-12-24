@@ -23,6 +23,9 @@ namespace GameLauncher.Services;
 ///   forget the game, it is asked once more.
 /// - A game that takes the whole display for itself (exclusive full screen) gets it at once.
 /// - It gives up when nothing of the game shows up, or it is gone again.
+/// - Once the game is on screen it only looks, ten times a second, whether the game is still there. The moment it closes
+///   the launcher is on top again and takes the front, before the EA app, Epic, Ubisoft or Rockstar put themselves there
+///   (they do when their game ends), and stays for a few seconds. Any other window that comes gets the screen.
 /// Nothing here waits for anything before the game is started, and the game itself is never touched.
 /// </summary>
 internal sealed unsafe partial class GameStart
@@ -56,7 +59,9 @@ internal sealed unsafe partial class GameStart
     private readonly EpicLog _epic = new();
     private readonly long _began = Environment.TickCount64;
     private readonly HashSet<nint> _windowsBefore;
-    private volatile bool _stop;
+    private readonly Action<bool> _behind;
+    private readonly Action _home, _done;
+    private volatile bool _stop, _replaced, _leaving, _back;
     private bool _covering, _counting;
 
     // What runs: every program seen, the ones that were there before, and the game's.
@@ -85,10 +90,15 @@ internal sealed unsafe partial class GameStart
     /// <param name="black">The loading screen has to turn black now, in <see cref="BlackMs"/>.</param>
     /// <param name="aside">It is no longer on top (true), or on top again.</param>
     /// <param name="over">It ended.</param>
-    /// <param name="again">The store forgot the game: ask it once more. All four are called on this class' own thread.</param>
+    /// <param name="again">The store forgot the game: ask it once more.</param>
+    /// <param name="behind">The game is in front, over all of the launcher (true), or the user went to another window.</param>
+    /// <param name="home">The game closed: the launcher has to take the front.</param>
+    /// <param name="done">Nothing more comes from here. All of them are called on this class' own thread.</param>
     /// <param name="steam">Steam starts it: its first frame is enough.</param>
-    public GameStart(nint window, string name, string? folder, bool steam, Action black, Action<bool> aside, Action<End> over, Action again)
+    public GameStart(nint window, string name, string? folder, bool steam, Action black, Action<bool> aside, Action<End> over, Action again,
+                     Action<bool> behind, Action home, Action done)
     {
+        (_behind, _home, _done) = (behind, home, done);
         (_window, _name, _steam, _black, _aside, _over, _again) = (window, name, steam, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
         _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
@@ -101,8 +111,19 @@ internal sealed unsafe partial class GameStart
         new Thread(Run) { IsBackground = true, Name = "Game start", Priority = ThreadPriority.AboveNormal }.Start();
     }
 
-    /// <summary>The loading screen was left, or the game could not be started.</summary>
-    public void Stop() => _stop = true;
+    /// <summary>The loading screen was left, the game could not be started, or console mode closes.</summary>
+    /// <param name="replaced">Another game is starting, and the window is that one's to move now.</param>
+    public void Stop(bool replaced = false)
+    {
+        _replaced = replaced;
+        _stop = true;
+    }
+
+    /// <summary>The game's window is gone, but the game may only be making a new one: nothing to show yet.</summary>
+    public bool Leaving => _leaving;
+
+    /// <summary>The game closed and the launcher has just come back: a store's window that takes the front loses it again.</summary>
+    public bool Back => _back;
 
     private void Run()
     {
@@ -126,6 +147,21 @@ internal sealed unsafe partial class GameStart
             }}, put back on top {_raised} times");
             _over(end);
             if (_counting) FrameCounter.Done();
+        }
+        try
+        {
+            if (!_stop && (end == End.Playing || (end == End.TooSlow && _game.Count > 0))) Follow();
+        }
+        catch (Exception e) { Say($"no longer followed, an error: {e.Message}"); }
+        finally
+        {
+            if (!_replaced)
+            {
+                if (_covering) Uncover(OtherInFront());
+                FrameRate.Covered = false;
+            }
+            _leaving = _back = false;
+            _done();
         }
     }
 
@@ -372,6 +408,149 @@ internal sealed unsafe partial class GameStart
 
     /// <summary>A program has the display for itself (Direct3D exclusive full screen).</summary>
     private static bool HasDisplay() => SHQueryUserNotificationState(out var state) == 0 && state == 3;
+
+    // ---------- Back when the game closes ----------
+
+    private const int FollowMs = 100;
+    private const int LeftMs = 1500;          // its window is gone and its program isn't: some change screen modes that way
+    private const int BackMs = 6000, BackAtMost = 60_000; // how long a store's window is kept from the front
+    private const int TakeBackMs = 150, TakeBackTimes = 6;
+
+    /// <summary>The game is running. Waits for its window to go, and brings the launcher back.</summary>
+    private void Follow()
+    {
+        Thread.CurrentThread.Priority = ThreadPriority.Normal;
+        using var pause = new Pause();
+        var shown = _big;
+        var pid = shown == 0 ? 0 : PidOf(shown);
+        if (pid != 0) _family.Add(pid); // outside its folder: what it starts is the game's as well
+        var program = pid == 0 ? 0 : OpenProcess(Synchronize, false, pid);
+        long nextPrograms = 0, gone = 0, back = 0, ran = 0, took = 0;
+        var (elsewhere, behind, had, times) = (false, false, false, 0);
+        try
+        {
+            while (!_stop)
+            {
+                var now = Environment.TickCount64;
+                if (now >= nextPrograms)
+                {
+                    FindPrograms();
+                    nextPrograms = now + (gone == 0 ? 2000 : ProcessMs);
+                }
+                var front = Native.InFront();
+                var frontPid = front == 0 ? 0 : PidOf(front);
+                var mine = frontPid == Environment.ProcessId;
+                var games = front == 0 || frontPid == pid || IsGame(frontPid);
+
+                if (shown == 0 || !IsWindowVisible(shown) || PidOf(shown) != pid)
+                {
+                    // Gone. Another of its windows takes over: a new one after a change of the screen mode, its own
+                    // launcher, a report about a crash.
+                    var next = GameWindow();
+                    if (next != 0)
+                    {
+                        (shown, pid) = (next, PidOf(next));
+                        if (program != 0) CloseHandle(program);
+                        program = OpenProcess(Synchronize, false, pid);
+                        if (gone != 0)
+                        {
+                            Say($"another window of the game ({KindOf(next)}, {Path.GetFileName(PathOf(pid))})");
+                            if (mine) Native.GiveFront(next);
+                            Uncover(next);
+                        }
+                        _leaving = _back = false;
+                        (gone, back, had, behind, times) = (0, 0, false, false, 0);
+                        continue;
+                    }
+                    if (shown == 0)
+                    {
+                        // It runs, and never had a window to go by.
+                        if (_game.Count == 0) return;
+                        Thread.Sleep(FollowMs * 3);
+                        continue;
+                    }
+                }
+                else
+                {
+                    // Still there: remember whether the user was in the game, for when it goes.
+                    elsewhere = !games && !mine && !IsStore(frontPid) && !IsQuiet(front);
+                    if (games && !behind && CoversMine(shown)) _behind(behind = true);
+                    else if (behind && (mine || elsewhere)) _behind(behind = false);
+                    if (program == 0 || WaitForSingleObject(program, FollowMs) != 0) { if (program == 0) Thread.Sleep(FollowMs); }
+                    else pause.For(KeepMs); // it ended: its window goes with it
+                    continue;
+                }
+
+                if (gone == 0)
+                {
+                    if (elsewhere) return; // the user is doing something else: no hurry (MainWindow.ConsoleGameClosed)
+                    gone = ran = now;
+                    nextPrograms = 0;
+                    _leaving = true;
+                    Cover();
+                }
+                var ended = program == 0 ? !_game.Contains(pid) : WaitForSingleObject(program, 0) == 0;
+                if (!ended) ran = now;
+                if (back == 0)
+                {
+                    if (ended || now - gone >= LeftMs)
+                    {
+                        back = took = now;
+                        (_back, _leaving) = (true, false);
+                        Say($"closed{(ended ? "" : " its window")}, back after {now - gone} ms");
+                        _home();
+                    }
+                }
+                else
+                {
+                    if (mine) had = true;
+                    else if (front != 0 && !IsQuiet(front) && had && !IsStore(frontPid)) { Uncover(front); return; } // the user, or a message
+                    else if (front != 0 && now - took >= TakeBackMs)
+                    {
+                        if (times == TakeBackTimes) { Say($"{Path.GetFileName(StorePath(frontPid))} wants the front"); Uncover(front); return; }
+                        if (times++ == 0) Say($"front taken back from {Path.GetFileName(StorePath(frontPid))}");
+                        took = now;
+                        _home();
+                    }
+                    if (now - Math.Max(back, ran) >= BackMs || now - back >= BackAtMost) return;
+                }
+                if (!KeepOnTop()) return;
+                pause.For(KeepMs * 2);
+            }
+        }
+        finally { if (program != 0) CloseHandle(program); }
+    }
+
+    /// <summary>A window of the game's that is open now, one that fills the screen first.</summary>
+    private nint GameWindow()
+    {
+        nint found = 0;
+        foreach (var w in OpenWindows())
+        {
+            if (!IsGame(w.Pid) || !(w.Titled || FillsScreen(w)) || IsQuiet(w.Handle)) continue;
+            if (FillsScreen(w)) return w.Handle;
+            if (found == 0 && (w.Style & (WsExNoActivate | WsExToolWindow)) == 0) found = w.Handle;
+        }
+        return found;
+    }
+
+    private bool IsStore(int pid)
+    {
+        var path = StorePath(pid);
+        return Turbo.IsStoreLauncher(path) || path.EndsWith(@"\steamwebhelper.exe", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\Epic Games\Launcher\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The program's file, also when it only just started.</summary>
+    private string StorePath(int pid) => PathOf(pid) is { Length: > 0 } known ? known : Native.ProcessPath(pid) ?? "";
+
+    /// <summary>Nothing of the launcher's window can be seen behind this one.</summary>
+    private bool CoversMine(nint window)
+    {
+        GetWindowRect(window, out var r);
+        GetWindowRect(_window, out var mine);
+        return !IsIconic(window) && r.Left <= mine.Left && r.Top <= mine.Top && r.Right >= mine.Right && r.Bottom >= mine.Bottom;
+    }
 
     // ---------- Programs ----------
 
@@ -672,6 +851,11 @@ internal sealed unsafe partial class GameStart
 
     [LibraryImport("kernel32.dll")]
     private static partial uint WaitForSingleObject(nint handle, uint ms);
+
+    private const uint Synchronize = 0x100000;
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int pid);
 
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

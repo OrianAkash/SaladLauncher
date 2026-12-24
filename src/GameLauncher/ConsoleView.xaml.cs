@@ -23,6 +23,8 @@ internal interface IConsoleHost
     void AskAgain(Game game);
     /// <summary>The game is on screen, or it isn't coming.</summary>
     void StartOver();
+    /// <summary>The game closed: the launcher to the front, at once.</summary>
+    void ComeHome();
     /// <summary>The launcher's window.</summary>
     nint Window { get; }
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
@@ -77,6 +79,7 @@ public sealed partial class ConsoleView : UserControl
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         LibraryShade.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
         InfoLogo.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+        ElementCompositionPreview.GetElementVisual(BackBlack).Opacity = 0;
     }
 
     private bool Animate => _host.Animate;
@@ -131,6 +134,7 @@ public sealed partial class ConsoleView : UserControl
     {
         StopClock();
         _start?.Stop();
+        _follow?.Stop();
         Sleep(0.16);
         _padInUse = false;
         SetPointer(visible: true);
@@ -141,7 +145,8 @@ public sealed partial class ConsoleView : UserControl
         stage.StartAnimation("Opacity", fade);
         await Task.Delay(170);
         Visibility = Visibility.Collapsed;
-        _start = null;
+        _start = _follow = null;
+        Curtain(false, 0);
         HideStart(instant: true);
     }
 
@@ -158,6 +163,8 @@ public sealed partial class ConsoleView : UserControl
             if (active) Focus(FocusState.Programmatic); // for B
             return;
         }
+        if (_follow is { } game && (game.Leaving || (game.Back && !active))) return; // BackHome or FollowOver carries on
+        if (active) Curtain(false, _follow is { Back: true } ? 420 : 240); // the game closed, or the user came here from it
         if (!active)
         {
             SetPointer(visible: true); // over other apps' windows it is theirs anyway; this keeps it safe
@@ -177,8 +184,8 @@ public sealed partial class ConsoleView : UserControl
         Wake();
     }
 
-    /// <summary>A game is starting: B works whichever window has the front.</summary>
-    internal bool Starting => _start is not null;
+    /// <summary>A game is starting, or has just closed: the controller works whichever window has the front.</summary>
+    internal bool Starting => _start is not null || _follow is { Back: true };
 
     /// <summary>The game that was started closed (maybe before it was ever on screen).</summary>
     internal void GameClosed() => _start?.Stop();
@@ -213,6 +220,7 @@ public sealed partial class ConsoleView : UserControl
             if (pad == Pad.B) LeaveStart();
             return;
         }
+        if (_follow is { Leaving: true }) return; // nothing to see yet
         if (_askOpen) { AskInput(pad); return; }
         if (_menuOpen) { MenuInput(pad); return; }
         if (pad == Pad.Menu && !_keysOpen) { OpenMenu(); return; } // on the keyboard, Menu is Done

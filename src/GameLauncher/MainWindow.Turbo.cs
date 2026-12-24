@@ -308,7 +308,7 @@ public sealed partial class MainWindow
         if (!Turbo.Active) return; // already put back (switched off)
         var console = _inConsole;
         var ended = await Task.Run(() => Turbo.End(minimized: console));
-        if (_inConsole) { ConsoleGameClosed(); return; } // home again, no need to say so
+        if (_inConsole) { ConsoleGameClosed(ended.AppsReopened > 0); return; } // home again, no need to say so
         ShowToast("Turbo finished",
                   !ran ? "The game didn't start, so everything is back"
                   : ended.AppsReopened > 0 ? $"Everything is back, and {Game.Plural(ended.AppsReopened, "app")} opened again"

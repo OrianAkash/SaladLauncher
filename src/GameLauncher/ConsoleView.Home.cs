@@ -466,6 +466,7 @@ public sealed partial class ConsoleView
         _revealTicket++;
         if (path is null)
         {
+            ShadeFor(full: false);
             ArtFrameA.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameB.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
@@ -505,9 +506,25 @@ public sealed partial class ConsoleView
         if (_start is not null) FitStart();
     }
 
+    /// <summary>
+    /// How strong the dark at the bottom and the game's colors in it are. A banner needs both: it ends halfway down, and
+    /// the rest of the screen is made of them. A picture that fills the screen is there to be seen, so it only gets as
+    /// much as the text on it needs (white on a white picture stays readable, with the shade from the left).
+    /// </summary>
+    private const float FullShade = 0.35f, FullWash = 0.45f;
+
+    private void ShadeFor(bool full)
+    {
+        ShadeUnder.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(600) };
+        WashLayer.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(600) };
+        ShadeUnder.Opacity = full ? FullShade : 1;
+        WashLayer.Opacity = full ? FullWash : 1;
+    }
+
     private async void Reveal(Image image)
     {
         var height = Fit(image);
+        ShadeFor(full: height >= ArtLayer.ActualHeight);
         var frame = FrameOf(image);
         var ticket = _revealTicket;
         frame.Opacity = 1;
@@ -558,7 +575,7 @@ public sealed partial class ConsoleView
         }
         else image.RenderTransform = null;
         frame.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        if (frame.Children.Count > 1) frame.Children[1].Opacity = wide ? 1 : 0.55; // the fade into the dark below
+        if (frame.Children.Count > 1) frame.Children[1].Opacity = wide ? 1 : 0; // the fade into the dark below
         return wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
     }
 

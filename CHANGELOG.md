@@ -8,8 +8,11 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 - Starting a game in console mode looks like it does on a console. The row clears away, the game's picture and logo fill the screen with a small ring under them, and the game comes up out of black once it really draws. The windows in between (Steam's, the taskbar, the game's own empty first one) stay behind the picture. If a store asks something, or the game has a launcher of its own, that shows over the picture so you can answer it. EA's banner, the EA app and Epic's updates stay behind the picture, and when Epic asks which save to use, the start carries on by itself once you picked. Press B to go back to the row.
 
+- Quitting a game takes you straight back to console mode, which fades up out of black. It used to take a few seconds, or minutes after a very short game, and the EA app or another store's launcher could be in front until then.
+
 ### Changed
 
+- In console mode, the dark and the colors at the bottom are much lighter for games whose pictures fill the screen, so you see more of the picture.
 - Steam games started from console mode no longer open Steam's "Launching" window (games you added to Steam yourself still do, behind the picture).
 - While a game is starting in console mode, pressing A again no longer starts it a second time.
 

@@ -14,6 +14,8 @@ namespace GameLauncher;
 /// small ring under them, and the game comes up out of black. In between nothing else is seen, not the store's windows
 /// and not the game's first empty ones: Services/GameStart.cs keeps the launcher's window in front until the game has
 /// drawn, and steps aside when something needs an answer.
+/// When the game closes, the way back is the same: the launcher is already there, black, right behind it, and the home
+/// screen fades up out of that.
 /// The game is started at the same moment as ever; the screen only covers the wait. One game at a time: until it is
 /// there, the controller does nothing but B, which goes back.
 /// </summary>
@@ -22,6 +24,8 @@ public sealed partial class ConsoleView
     private const int StillStartingAfter = 20; // seconds: long enough that most games never show it
 
     private GameStart? _start;
+    private GameStart? _follow; // the game that is on screen now, until it closed and we are back
+    private bool _curtain;
     private Game? _startGame;
     private Kind _startKind;
     private float _startBars;
@@ -43,11 +47,18 @@ public sealed partial class ConsoleView
     {
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
+        void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });
+        _follow?.Stop(replaced: true);
+        _follow = null;
+        Curtain(false, 0);
         start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game), steam: GameLibrary.SteamId(game) is not null,
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
-            again: () => OnScreen(() => _host.AskAgain(game)));
+            again: () => OnScreen(() => _host.AskAgain(game)),
+            behind: on => After(() => Curtain(on, on ? 0 : 240)),
+            home: () => After(BackHome),
+            done: () => After(FollowOver));
         _start = start;
         _startGame = game;
         var ticket = ++_startTicket;
@@ -115,11 +126,43 @@ public sealed partial class ConsoleView
     /// <summary>The game is on screen with the launcher right behind it, or it isn't coming.</summary>
     private void StartOver(GameStart.End end)
     {
+        _follow = _start;
         _start = null;
         _host.StartOver();
         // Behind the game nobody sees it go.
         HideStart(instant: end == GameStart.End.Playing);
         WindowActive(_windowActive);
+    }
+
+    /// <summary>Black over everything while the game is in front of it, so what shows the moment the game closes is black.</summary>
+    private void Curtain(bool on, int ms)
+    {
+        if (on == _curtain) return;
+        _curtain = on;
+        if (ms > 0) FadeTo(BackBlack, on ? 1 : 0, ms);
+        else
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(BackBlack);
+            visual.StopAnimation("Opacity");
+            visual.Opacity = on ? 1 : 0;
+        }
+    }
+
+    /// <summary>The game closed: to the front, and the home screen comes up out of the black.</summary>
+    private void BackHome()
+    {
+        _host.ComeHome();
+        if (_windowActive) WindowActive(true); // it was given the front before the game was really gone
+        Curtain(false, 420);
+    }
+
+    /// <summary>The game is closed and the screen is ours, or somebody else's: what was held back until now.</summary>
+    private void FollowOver()
+    {
+        _follow = null;
+        _host.StartOver();
+        if (!_windowActive) WindowActive(false);
+        Curtain(false, 240);
     }
 
     private async void HideStart(bool instant)
@@ -163,7 +206,12 @@ public sealed partial class ConsoleView
         if (ready) FitStart();
     }
 
-    private void FitStart() => FitPicture(StartArt, StartFrame, _startKind == Kind.Scene, _startBars);
+    private void FitStart()
+    {
+        var full = FitPicture(StartArt, StartFrame, _startKind == Kind.Scene, _startBars) >= ArtLayer.ActualHeight;
+        StartUnder.Opacity = full ? FullShade : 0.6; // the same as on the home screen
+        StartWash.Opacity = full ? FullWash : 1;
+    }
 
     private void StartArt_ImageOpened(object sender, RoutedEventArgs e)
     {

@@ -170,6 +170,7 @@ public sealed partial class MainWindow : IConsoleHost
     }
 
     private int _consolePlays;
+    private int _cameHome = -1; // the play it is already back from
 
     public Task<string?> PlayFromConsole(Game game)
     {
@@ -184,6 +185,16 @@ public sealed partial class MainWindow : IConsoleHost
     }
 
     public void StartOver() => ReadPad(_windowActive);
+
+    public void ComeHome()
+    {
+        if (!_inConsole) return;
+        if (_cameHome != _consolePlays) _pad?.Swallow(); // the press that quit the game isn't one on Play
+        _cameHome = _consolePlays;
+        AppWindow.Show(true);
+        Native.BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        ReadPad(true);
+    }
 
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
@@ -208,11 +219,13 @@ public sealed partial class MainWindow : IConsoleHost
         catch (OperationCanceledException) { } // another game was started
     }
 
-    /// <summary>A game started from console mode closed: come back to the front, like a console going home.</summary>
-    private async void ConsoleGameClosed()
+    /// <summary>A game started from console mode closed: come back to the front, like a console going home. Mostly that
+    /// happened already, the moment its window went (ComeHome); this is a few seconds later, or for a game whose window
+    /// was never seen.</summary>
+    private async void ConsoleGameClosed(bool appsReopened = false)
     {
-        if (!_inConsole) return;
-        _console?.GameClosed();
+        if (!_inConsole || (_cameHome == _consolePlays && !appsReopened)) return;
+        if (_cameHome != _consolePlays) _console?.GameClosed();
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var plays = _consolePlays;
         AppWindow.Show(true);

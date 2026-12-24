@@ -63,11 +63,13 @@
             <GradientStop Offset="0.68" Color="#0A000000" />
             <GradientStop Offset="0.8" Color="#00000000" />
         </LinearGradientBrush>
-        <LinearGradientBrush x:Key="ShadeTall" StartPoint="0.5,0" EndPoint="0.5,1">
+        <LinearGradientBrush x:Key="ShadeTop" StartPoint="0.5,0" EndPoint="0.5,1">
             <GradientStop Offset="0" Color="#80000000" />
             <GradientStop Offset="0.1" Color="#4D000000" />
             <GradientStop Offset="0.24" Color="#14000000" />
             <GradientStop Offset="0.4" Color="#00000000" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ShadeLow" StartPoint="0.5,0" EndPoint="0.5,1">
             <GradientStop Offset="0.55" Color="#00000000" />
             <GradientStop Offset="0.72" Color="#3D000000" />
             <GradientStop Offset="0.86" Color="#8C000000" />
@@ -90,9 +92,11 @@
             </Grid>
         </Grid>
         <!-- Shade so text reads on any art: from the left (where the game's name sits), from the bottom, and a
-             little from the top (the bar). Eased stops, so no gradient edge ever shows. -->
+             little from the top (the bar). Eased stops, so no gradient edge ever shows. The one at the bottom, with
+             the colors over it, is much lighter under a picture that fills the screen (ConsoleView.Home.cs, ShadeFor). -->
         <Rectangle Fill="{StaticResource ShadeLeft}" IsHitTestVisible="False" />
-        <Rectangle Fill="{StaticResource ShadeTall}" IsHitTestVisible="False" />
+        <Rectangle Fill="{StaticResource ShadeTop}" IsHitTestVisible="False" />
+        <Rectangle x:Name="ShadeUnder" Fill="{StaticResource ShadeLow}" IsHitTestVisible="False" />
         <!-- The focused game's colors pooled in the shade, strongest at the bottom left under its name, so the dark
              around the text is that game's dark (ConsoleView.Home.cs) -->
         <Grid x:Name="WashLayer" IsHitTestVisible="False" />
@@ -296,7 +300,8 @@
             </Grid>
             <!-- Lighter than on the home screen, now that there is only the logo to read: the picture comes up a little -->
             <Rectangle Fill="{StaticResource ShadeLeft}" Opacity="0.6" />
-            <Rectangle Fill="{StaticResource ShadeTall}" Opacity="0.6" />
+            <Rectangle Fill="{StaticResource ShadeTop}" Opacity="0.6" />
+            <Rectangle x:Name="StartUnder" Fill="{StaticResource ShadeLow}" Opacity="0.6" />
             <Grid x:Name="StartWash" />
             <Viewbox Stretch="Uniform">
                 <Grid x:Name="StartDesign" Width="1920" Height="1080">
@@ -316,5 +321,7 @@
             </Viewbox>
             <Rectangle x:Name="StartBlack" Fill="Black" />
         </Grid>
+        <!-- Behind a running game: the home screen fades up out of it when the game closes (ConsoleView.Starting.cs) -->
+        <Rectangle x:Name="BackBlack" Fill="Black" IsHitTestVisible="False" />
     </Grid>
 </UserControl>
