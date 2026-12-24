@@ -10,7 +10,8 @@ namespace GameLauncher;
 /// the first frame and the startup scan never share the PC with it, then every six hours while it stays open. A
 /// new version downloads in the background; once it is in, the Update button fades into the top bar and a toast
 /// says so once. Nothing installs until Update (or Restart on the toast) is pressed. While the launcher is
-/// minimized or in the tray, someone is probably playing: checks wait until the window is back.
+/// minimized or in the tray, or a game started from console mode has the screen, someone is probably playing: checks wait
+/// until the window is back. In console mode the quick menu says it (ConsoleView.Pc.cs) instead of the toast.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -48,7 +49,8 @@ public sealed partial class MainWindow
     private void RequestUpdateCheck()
     {
         if (_updateReady || Updater.IsInstalled == false) return;
-        if (IsMinimized || !AppWindow.IsVisible) _updateCheckDue = true; // checked when the window comes back
+        var playing = _inConsole && (!_windowActive || _console is { Starting: true });
+        if (IsMinimized || !AppWindow.IsVisible || playing) _updateCheckDue = true; // checked when the window comes back
         else _ = CheckForUpdateAsync(asked: false);
     }
 
@@ -91,6 +93,7 @@ public sealed partial class MainWindow
         UpdateButton.Opacity = 0;
         UpdateButton.Visibility = Visibility.Visible;
         LayoutToolbar(); // one more action: the names may need to fold
+        _console?.UpdateIsReady();
         DispatcherQueue.TryEnqueue(() => UpdateButton.Opacity = 1); // fades in on the next frame
     }
 
@@ -125,12 +128,25 @@ public sealed partial class MainWindow
         UpdateMenuItem.Visibility = Updater.IsInstalled == false ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void RestartToUpdate()
+    // ---------- Asked for in console mode ----------
+
+    public string? UpdateReady => _updateReady ? Updater.ReadyVersion : null;
+
+    public async Task<Updater.State> CheckForUpdate(Action<int> downloading)
+    {
+        _updateCheckDue = false;
+        var state = await Updater.CheckAsync(downloading); // after one that is under way
+        App.Note($"update: asked for, {(state == Updater.State.Ready ? $"{Updater.ReadyVersion} ready" : state)}");
+        if (state == Updater.State.Ready) ShowUpdateButton();
+        return state;
+    }
+
+    public void RestartToUpdate()
     {
         App.Note($"update: restarting into {Updater.ReadyVersion}", wait: true);
         try
         {
-            if (!Updater.InstallAfterExit()) return;
+            if (!Updater.InstallAfterExit(toConsole: _inConsole)) return;
         }
         catch (Exception ex)
         {

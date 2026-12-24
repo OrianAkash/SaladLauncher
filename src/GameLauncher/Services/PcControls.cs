@@ -50,9 +50,13 @@ internal static unsafe partial class PcControls
         }
     }
 
+    /// <summary>Tests (dry run): what the volume was set to; the PC's own stays as it is.</summary>
+    private static float? _pretendVolume;
+
     /// <summary>The volume, 0 to 1, and whether it is muted; null when there are no speakers.</summary>
     public static (float Level, bool Muted)? Volume()
     {
+        if (_pretendVolume is { } pretend) return (pretend, false);
         var v = Speakers();
         if (v == 0) return null;
         try
@@ -70,6 +74,7 @@ internal static unsafe partial class PcControls
     /// <summary>Sets the volume (0 to 1), and unmutes: turning it up should be heard.</summary>
     public static void SetVolume(float level)
     {
+        if (DryRun) { _pretendVolume = Math.Clamp(level, 0, 1); return; }
         var v = Speakers();
         if (v == 0) return;
         try
@@ -88,7 +93,8 @@ internal static unsafe partial class PcControls
 
     public enum Power { Sleep, Restart, ShutDown }
 
-    /// <summary>Tests set GAMELAUNCHER_POWER_DRYRUN=1: the action is only written to the log.</summary>
+    /// <summary>Tests set GAMELAUNCHER_POWER_DRYRUN=1: nothing of the PC is changed. Sleep, restart and shut down, another sound
+    /// output and HDR are only written to the log, and the volume and Start with Windows only change in the menu.</summary>
     private static bool DryRun => Environment.GetEnvironmentVariable("GAMELAUNCHER_POWER_DRYRUN") == "1";
 
     public static void Do(Power action)
@@ -119,6 +125,8 @@ internal static unsafe partial class PcControls
 
     public enum SignIn { Nothing, Console, Tray }
 
+    private static SignIn? _pretendSignIn; // tests (dry run)
+
     /// <summary>What Salad Launcher does when you sign in to Windows: nothing, open in console mode (its quick menu),
     /// or wait in the tray for the shortcut (quick launch's settings). One or the other: it is one line in your own
     /// startup list, no admin rights, and it shows in Task Manager's Startup apps like any other.</summary>
@@ -126,6 +134,7 @@ internal static unsafe partial class PcControls
     {
         get
         {
+            if (_pretendSignIn is { } pretend) return pretend;
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
             if (key?.GetValue(RunValue) is not string command
                 || !command.Contains(Environment.ProcessPath!, StringComparison.OrdinalIgnoreCase)) return SignIn.Nothing;
@@ -133,6 +142,7 @@ internal static unsafe partial class PcControls
         }
         set
         {
+            if (DryRun) { _pretendSignIn = value; return; }
             try
             {
                 using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey, writable: true);

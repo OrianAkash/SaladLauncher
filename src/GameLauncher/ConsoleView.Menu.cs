@@ -18,7 +18,8 @@ namespace GameLauncher;
 public sealed partial class ConsoleView
 {
     /// <summary>One line of the menu. What it is follows from what it is given: <see cref="On"/> makes it a switch,
-    /// <see cref="Level"/> a bar, <see cref="Opens"/> the way to another page, <see cref="Value"/> puts words at its end.</summary>
+    /// <see cref="Level"/> a bar, <see cref="Checked"/> one of a list, <see cref="Opens"/> the way to another page,
+    /// <see cref="Value"/> puts words at its end (before the arrow, if it opens a page).</summary>
     private sealed class MenuRow(string glyph, Func<string> text)
     {
         public MenuRow(string glyph, string text) : this(glyph, () => text) { }
@@ -29,6 +30,10 @@ public sealed partial class ConsoleView
         public Func<bool>? On { get; init; }
         /// <summary>A bar: 0 to 1, or null when there is nothing to set.</summary>
         public Func<float?>? Level { get; init; }
+        /// <summary>One of a list: a check at its end while this is true.</summary>
+        public Func<bool>? Checked { get; init; }
+        /// <summary>A second, quieter line under the words.</summary>
+        public string? Under { get; init; }
         /// <summary>A few words at the end of the line.</summary>
         public Func<string>? Value { get; init; }
         /// <summary>A on it, or a click.</summary>
@@ -63,10 +68,13 @@ public sealed partial class ConsoleView
     {
         public string? Title { get; } = title;
         public List<MenuRow> Rows { get; } = [];
+        /// <summary>The line the highlight starts on, if not the first.</summary>
+        public Func<MenuRow?>? Start { get; set; }
         public void Add(params MenuRow[] rows) => Rows.AddRange(rows);
         /// <summary>Before its rows are shown: look up what they need.</summary>
         public Action? Opening { get; set; }
-        public int Index;
+        /// <summary>The line the highlight was on when another page opened over it.</summary>
+        public MenuRow? At;
     }
 
     private readonly MenuPage _mainMenu = new(null), _settingsMenu = new("Settings"), _powerMenu = new("Power");
@@ -85,15 +93,23 @@ public sealed partial class ConsoleView
             var volume = PcControls.Volume();
             (_volumeKnown, _volume) = volume is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0);
         };
+        var volumeRow = new MenuRow("\uE767", "Volume")
+        {
+            Level = () => _volumeKnown ? _volume : null,
+            Step = way => StepVolume(way * 0.02f),
+            SetLevel = level => SetVolume((float)Math.Round(level * 50) / 50),
+            Rule = true,
+        };
+        // On the volume, also with music playing above it: left and right are the volume the moment the menu opens, and
+        // never another song by accident.
+        _mainMenu.Start = () => volumeRow;
         _mainMenu.Add(
-            new MenuRow("\uE767", "Volume")
-            {
-                Level = () => _volumeKnown ? _volume : null,
-                Step = way => StepVolume(way * 0.02f),
-                SetLevel = level => SetVolume((float)Math.Round(level * 50) / 50),
-            },
+            NowRow(),
+            volumeRow,
+            SoundRow(),
             new MenuRow("\uE7FC", "Turbo")
             {
+                Rule = true,
                 On = () => _host.ConsoleTurbo,
                 Act = () => { _host.ConsoleTurbo = !_host.ConsoleTurbo; RefreshStatus(); },
             },
@@ -104,7 +120,9 @@ public sealed partial class ConsoleView
                 // It needs a one time permission set up from the desktop (it may need a sign out).
                 Blocked = () => !FrameRate.Settings.On && !FrameRate.HasAccess(),
             },
+            HdrRow(),
             new MenuRow("\uE713", "Settings") { Opens = _settingsMenu, Rule = true },
+            UpdateRow(),
             new MenuRow("\uE73F", "Desktop mode")
             {
                 Act = () =>
@@ -116,7 +134,11 @@ public sealed partial class ConsoleView
             },
             new MenuRow("\uE7E8", "Power") { Opens = _powerMenu });
 
-        _settingsMenu.Opening = () => _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
+        _settingsMenu.Opening = () =>
+        {
+            _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
+            if (!_checkingUpdate) _updateSays = "";
+        };
         _settingsMenu.Add(
             new MenuRow("\uE8D6", "Sounds")
             {
@@ -146,7 +168,8 @@ public sealed partial class ConsoleView
                     PcControls.AtSignIn = _startsWithWindows ? PcControls.SignIn.Nothing : PcControls.SignIn.Console;
                     _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
                 },
-            });
+            },
+            VersionRow());
 
         _powerMenu.Add(
             new MenuRow("\uE708", "Sleep") { Act = () => AskPower(PcControls.Power.Sleep) },
@@ -172,19 +195,35 @@ public sealed partial class ConsoleView
         MenuTime.Visibility = page.Title is null ? Visibility.Visible : Visibility.Collapsed;
         MenuRows.Children.Clear();
         _menuRows.Clear();
-        foreach (var row in page.Rows)
+        foreach (var row in ShownRows(page))
         {
-            if (row.Shown is { } shown && !shown()) continue;
             if (row.Rule && _menuRows.Count > 0)
                 MenuRows.Children.Add(new Border { Height = 1, Margin = new Thickness(22, 10, 22, 10), Background = Glass });
             MakeRow(row, _menuRows.Count);
             MenuRows.Children.Add(row.Row);
             _menuRows.Add(row);
         }
-        _menuIndex = Math.Clamp(page.Index, 0, Math.Max(0, _menuRows.Count - 1));
+        _menuIndex = Math.Max(0, page.At is { } at ? _menuRows.IndexOf(at) : 0);
         RefreshMenu();
         MenuScroll.ChangeView(null, 0, null, disableAnimation: true);
         if (_menuIndex > 0) DispatcherQueue.TryEnqueue(BringRowIntoView);
+    }
+
+    private static List<MenuRow> ShownRows(MenuPage page) => page.Rows.Where(r => r.Shown is not { } shown || shown()).ToList();
+
+    /// <summary>What the menu shows changed, maybe also which lines there are. Nothing to do while it is closed: it looks
+    /// afresh when it opens.</summary>
+    private void MenuChanged()
+    {
+        if (!_menuOpen || _menuPath.Count == 0) return;
+        var rows = ShownRows(_menuPath[^1]);
+        if (rows.SequenceEqual(_menuRows)) RefreshMenu();
+        else if (rows.Count > 0) RebuildMenu();
+        else if (_menuPath.Count > 1) // nothing left on this page
+        {
+            _menuPath.RemoveAt(_menuPath.Count - 1);
+            ShowMenuPage(_menuPath[^1]);
+        }
     }
 
     /// <summary>A line came or went while the menu is open: the highlight stays on the line it was on.</summary>
@@ -193,8 +232,8 @@ public sealed partial class ConsoleView
         if (!_menuOpen || _menuPath.Count == 0) return;
         var page = _menuPath[^1];
         var on = _menuIndex < _menuRows.Count ? _menuRows[_menuIndex] : null;
-        var rows = page.Rows.Where(r => r.Shown is not { } shown || shown()).ToList();
-        page.Index = on is not null && rows.IndexOf(on) is >= 0 and var at ? at : Math.Min(_menuIndex, Math.Max(0, rows.Count - 1));
+        var rows = ShownRows(page);
+        page.At = on is not null && rows.Contains(on) ? on : rows.ElementAtOrDefault(Math.Min(_menuIndex, rows.Count - 1));
         ShowMenuPage(page);
     }
 
@@ -217,17 +256,25 @@ public sealed partial class ConsoleView
             {
                 FontSize = 23, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false, TextTrimming = TextTrimming.Clip,
             };
-            Grid.SetColumn(row.Label, 1);
+            FrameworkElement words = row.Label;
+            if (row.Under is { } second)
+            {
+                var under = new TextBlock { Text = second, FontSize = 18, Opacity = 0.7, IsTextScaleFactorEnabled = false, TextTrimming = TextTrimming.Clip };
+                row.Refresh = focused => under.Foreground = focused ? Ink : White;
+                words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { row.Label, under } };
+            }
+            Grid.SetColumn(words, 1);
             line.Children.Add(row.Icon);
-            line.Children.Add(row.Label);
+            line.Children.Add(words);
             row.Trailing = row.On is not null ? MiniSwitch()
                 : row.Level is not null ? LevelBar()
-                : row.Opens is not null ? new FontIcon { Glyph = "\uE76C", FontSize = 16, IsTextScaleFactorEnabled = false }
-                : row.Value is not null ? new TextBlock
+                : row.Checked is not null ? new FontIcon { Glyph = "\uE73E", FontSize = 20, IsTextScaleFactorEnabled = false }
+                : row is { Opens: not null, Value: not null } ? new StackPanel
                 {
-                    FontSize = 20, MaxWidth = 280, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextAlignment = TextAlignment.Right,
-                    IsTextScaleFactorEnabled = false,
+                    Orientation = Orientation.Horizontal, Spacing = 14, Children = { ValueText(), new FontIcon { Glyph = "\uE76C", FontSize = 16, IsTextScaleFactorEnabled = false } },
                 }
+                : row.Opens is not null ? new FontIcon { Glyph = "\uE76C", FontSize = 16, IsTextScaleFactorEnabled = false }
+                : row.Value is not null ? ValueText()
                 : null;
             if (row.Trailing is { } trailing)
             {
@@ -246,6 +293,12 @@ public sealed partial class ConsoleView
             Focus(FocusState.Programmatic);
         };
     }
+
+    private static TextBlock ValueText() => new()
+    {
+        FontSize = 20, MaxWidth = 280, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextAlignment = TextAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
+    };
 
     /// <summary>The same switch as the top bar's Turbo mark: a capsule with a ball, green when on.</summary>
     private static Grid MiniSwitch()
@@ -314,7 +367,17 @@ public sealed partial class ConsoleView
                     value.Foreground = ink;
                     says = $"{text} {value.Text}";
                     break;
-                case FontIcon more: more.Foreground = ink; break;
+                case StackPanel { Children: [TextBlock end, FontIcon arrow] }:
+                    end.Text = row.Value!();
+                    end.Foreground = arrow.Foreground = ink;
+                    says = $"{text} {end.Text}";
+                    break;
+                case FontIcon more:
+                    more.Foreground = ink;
+                    if (row.Checked is not { } picked) break;
+                    more.Opacity = picked() ? 1 : 0;
+                    says = $"{text} {row.Under}{(picked() ? ", in use" : "")}";
+                    break;
             }
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row.Row, says);
         }
@@ -325,7 +388,7 @@ public sealed partial class ConsoleView
         if (_menuOpen) return;
         _menuOpen = true;
         CloseAsk();
-        foreach (var page in new[] { _mainMenu, _settingsMenu, _powerMenu }) page.Index = 0;
+        _mainMenu.At = _mainMenu.Start?.Invoke();
         _menuPath.Clear();
         _menuPath.Add(_mainMenu);
         Tick();
@@ -334,12 +397,14 @@ public sealed partial class ConsoleView
         Slide(MenuPanel, from: new Vector3(80, 0, 0), show: true);
         FadeElement(MenuDim, show: true);
         UiSound.Play(UiSound.Kind.Open);
+        FollowPc();
     }
 
     private async void CloseMenu(bool instant = false)
     {
         if (!_menuOpen && !instant) return;
         _menuOpen = false;
+        FollowPc();
         if (instant) { MenuLayer.Visibility = Visibility.Collapsed; return; }
         Slide(MenuPanel, from: new Vector3(60, 0, 0), show: false);
         FadeElement(MenuDim, show: false);
@@ -350,8 +415,8 @@ public sealed partial class ConsoleView
 
     private void OpenMenuPage(MenuPage page)
     {
-        _menuPath[^1].Index = _menuIndex;
-        page.Index = 0;
+        _menuPath[^1].At = _menuRows[_menuIndex];
+        page.At = page.Start?.Invoke();
         _menuPath.Add(page);
         ShowMenuPage(page);
         UiSound.Play(UiSound.Kind.Accept);

@@ -132,6 +132,9 @@ internal sealed partial class Gamepad
     /// <summary>Only Home is told: a game is in front, and everything else is the game's.</summary>
     public bool HomeOnly { get; private set; }
 
+    /// <summary>The direction <see cref="Pressed"/> tells about is being held down, not pressed anew.</summary>
+    public bool Repeating => _repeats > 0;
+
     /// <summary>A button is down right now (as of the last read).</summary>
     public bool AnyHeld => _held != 0 || _ltHeld || _rtHeld || _direction is not null;
 

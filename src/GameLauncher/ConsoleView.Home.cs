@@ -666,7 +666,8 @@ public sealed partial class ConsoleView
     // ---------- Music: the focused game's own, else the launcher's theme ----------
     // Picked once the row has rested on a game for a moment, so moving along the row doesn't start and stop
     // pieces; between two games without music of their own the theme just carries on. The library is the
-    // theme's. Quiet while a game starts or runs and while the window is behind another (Services/ConsoleMusic.cs).
+    // theme's. Quiet while a game starts or runs, while the window is behind another (Services/ConsoleMusic.cs) and while
+    // another app plays music (ConsoleView.Now.cs).
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _musicWait;
     private int _musicTicket;
@@ -686,11 +687,11 @@ public sealed partial class ConsoleView
 
     private async void PickMusic()
     {
-        if (!PcControls.Settings.Music || !_awake || Visibility != Visibility.Visible) return;
+        if (!PcControls.Settings.Music || !_awake || _othersPlay != false || Visibility != Visibility.Visible) return;
         var ticket = ++_musicTicket;
         var game = _library ? null : FocusedShelfGame;
         var track = game is null ? null : await GameMusic.TrackAsync(game);
-        if (ticket != _musicTicket || !_awake || !PcControls.Settings.Music) return;
+        if (ticket != _musicTicket || !_awake || _othersPlay != false || !PcControls.Settings.Music) return;
         ConsoleMusic.Play(track ?? ConsoleMusic.Theme);
     }
 
@@ -708,14 +709,17 @@ public sealed partial class ConsoleView
         _awake = true;
         RefreshSlideshow();
         PickMusicSoon(350);
+        FollowPc();
     }
 
     /// <summary>A game is starting or the window went behind another: everything holds still and goes quiet.</summary>
     private void Sleep(double fade)
     {
         _awake = false;
+        _othersPlay = null; // looked at afresh the next time
         RefreshSlideshow();
         StopMusic(fade);
+        FollowPc();
     }
 
     // ---------- Colors: the game's palette in the shade, and Play in its color ----------

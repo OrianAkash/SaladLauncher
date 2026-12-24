@@ -14,8 +14,14 @@ internal static unsafe partial class PcControls
     public enum OutputKind { Speakers, Headphones, Screen }
 
     /// <summary>One output.</summary>
+    /// <param name="Name">What it is: "Headphones", a screen's name, or what you called it in Windows.</param>
+    /// <param name="Device">Which one: "WH 1000XM4". Empty when the name says it all.</param>
     /// <param name="InUse">Games and everything else play on it now.</param>
-    public sealed record Output(string Id, string Name, OutputKind Kind, bool InUse);
+    public sealed record Output(string Id, string Name, string Device, OutputKind Kind, bool InUse)
+    {
+        /// <summary>All of it in a few words, for the end of a line.</summary>
+        public string Full => Device.Length == 0 || Name.Length + Device.Length > 44 ? Name : $"{Name} ({Device})";
+    }
 
     private static readonly Guid PolicyConfigClass = new("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
     private static readonly Guid PolicyConfigId = new("F8679F50-850A-41CF-9C72-430F290290C8");
@@ -58,6 +64,7 @@ internal static unsafe partial class PcControls
     public static List<Output> Outputs()
     {
         var found = new List<Output>();
+        var names = new Dictionary<string, int>();
         nint enumerator = 0, all = 0;
         try
         {
@@ -84,10 +91,10 @@ internal static unsafe partial class PcControls
                         9 => OutputKind.Screen,               // HDMI and DisplayPort
                         _ => OutputKind.Speakers,
                     };
-                    var name = OutputName(Text(store, NameKey), Text(store, DeviceKey), kind);
-                    // Two of the same (two TVs of one make): told apart by a number.
-                    var same = found.Count(o => o.Name == name || o.Name.StartsWith(name + " ", StringComparison.Ordinal));
-                    found.Add(new Output(id, same == 0 ? name : $"{name} {same + 1}", kind, id == now));
+                    var (name, which) = OutputName(Text(store, NameKey), Text(store, DeviceKey), kind);
+                    // Two of the same (two TVs of one make) are told apart by a number.
+                    var same = names[name + which] = names.GetValueOrDefault(name + which) + 1;
+                    found.Add(new Output(id, same == 1 ? name : $"{name} {same}", which, kind, id == now));
                 }
                 finally
                 {
@@ -187,26 +194,21 @@ internal static unsafe partial class PcControls
 
     // ---------- Names ----------
 
-    private const int LongestName = 34;
-
     /// <summary>
-    /// What Windows calls it, "Headphones (WH-1000XM4 Stereo)", without what doesn't help you pick: marks like (R), the
-    /// number Windows puts before a second one, and how the driver plays it. A screen goes by its own name only: what
-    /// comes after it is the graphics card's.
+    /// What Windows calls it, "Headphones (WH-1000XM4 Stereo)", in its two parts and without what doesn't help you pick:
+    /// marks like (R), the number Windows puts before a second one, and how the driver plays it. A screen goes by its own
+    /// name only: what comes after it is the graphics card's.
     /// </summary>
-    internal static string OutputName(string? name, string? device, OutputKind kind)
+    internal static (string Name, string Device) OutputName(string? name, string? device, OutputKind kind)
     {
-        name = Tidy(name);
-        device = Tidy(device);
-        if (name.Length == 0) return device.Length > 0 ? Fit(device) : "Unknown output";
-        if (kind == OutputKind.Screen && !name.StartsWith("Digital", StringComparison.OrdinalIgnoreCase)) return Fit(name);
-        if (device.Length == 0 || name.Contains(device, StringComparison.OrdinalIgnoreCase)) return Fit(name);
-        var room = LongestName - name.Length - 3;
-        return room < 6 ? Fit(name) : $"{name} ({Fit(device, room)})";
+        (name, device) = (Fit(Tidy(name), 32), Fit(Tidy(device), 42));
+        if (name.Length == 0) return (device.Length > 0 ? device : "Unknown output", "");
+        if (kind == OutputKind.Screen && !name.StartsWith("Digital", StringComparison.OrdinalIgnoreCase)) return (name, "");
+        return (name, name.Contains(device, StringComparison.OrdinalIgnoreCase) ? "" : device);
     }
 
     /// <summary>Whole words only, as many as fit.</summary>
-    private static string Fit(string text, int room = LongestName)
+    private static string Fit(string text, int room)
     {
         if (text.Length <= room) return text;
         var cut = text.LastIndexOf(' ', room);

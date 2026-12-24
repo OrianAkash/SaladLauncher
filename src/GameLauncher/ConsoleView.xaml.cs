@@ -30,6 +30,15 @@ internal interface IConsoleHost
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
     bool ConsoleTurbo { get; set; }
     void LeaveConsole();
+    /// <summary>The direction pressed now is one that is being held down, not a new press.</summary>
+    bool PadRepeats { get; }
+    /// <summary>The version that is downloaded and waits for a restart; null when there is none.</summary>
+    string? UpdateReady { get; }
+    /// <summary>Looks for a newer version, and downloads it.</summary>
+    /// <param name="downloading">Told how far that is, 0 to 100 (on any thread).</param>
+    Task<Updater.State> CheckForUpdate(Action<int> downloading);
+    /// <summary>Closes, updates, and comes back into console mode.</summary>
+    void RestartToUpdate();
     /// <summary>Windows' "Animation effects": off means things snap and fade instead of moving.</summary>
     bool Animate { get; }
 }
@@ -42,11 +51,12 @@ internal interface IConsoleHost
 ///   last played and Play (in its own color) sit at the bottom left.
 /// - Library: every game as covers, one launcher at a time or all, and search with an on screen keyboard.
 /// - Top bar: Home and Library, Search and the quick menu, then Turbo, the controller's battery and the time.
-/// - Quick menu (the Menu button): volume, Turbo, FPS counter, settings, back to the desktop, sleep, restart and shut
-///   down (those three ask first).
+/// - Quick menu (the Menu button): the music other apps play, volume and sound output, Turbo, FPS counter, HDR, settings,
+///   launcher updates, back to the desktop, sleep, restart and shut down (those three and an update ask first).
 /// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
 /// keys or the mouse, with a soft click for each move (Services/UiSound.cs). The parts live in
-/// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs, ConsoleView.Pad.cs (pages over the page, and how
+/// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs (with ConsoleView.Now.cs, music from other apps, and
+/// ConsoleView.Pc.cs, sound output, HDR and updates), ConsoleView.Pad.cs (pages over the page, and how
 /// the controller in use names its buttons) and ConsoleView.Starting.cs (from Play until the game is on screen).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
@@ -74,6 +84,7 @@ public sealed partial class ConsoleView : UserControl
         BuildBar();
         BuildKeyboard();
         BuildMenu();
+        FollowMusicApps();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
@@ -278,10 +289,14 @@ public sealed partial class ConsoleView : UserControl
         if (e.Key == VirtualKey.Back && _searching && _start is null) { TypeKey("\b"); e.Handled = true; return; }
         if (pad is { } p)
         {
+            _keyRepeats = e.KeyStatus.WasKeyDown;
             Handle(p, fromPad: TestKeys); // for tests, the keys stand in for the controller
+            _keyRepeats = false;
             e.Handled = true;
         }
     }
+
+    private bool _keyRepeats; // the key pressed now is being held down
 
     private static readonly bool TestKeys = Environment.GetEnvironmentVariable("GAMELAUNCHER_PADKEYS") == "1";
 
@@ -659,6 +674,7 @@ public sealed partial class ConsoleView : UserControl
             var ink = focused ? Ink : White;
             if (part.Child is TextBlock t) { t.Foreground = ink; t.Opacity = focused || current ? 1 : 0.55; }
             if (part.Child is FontIcon f) f.Foreground = ink;
+            if (item == BarItem.Menu) RefreshUpdateDot(focused);
         }
     }
 

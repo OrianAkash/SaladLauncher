@@ -77,14 +77,18 @@ public static class Updater
     /// <summary>Known after the first check: null until then.</summary>
     public static bool? IsInstalled { get; private set; }
 
-    /// <summary>The version of the update that is ready, for the log.</summary>
+    /// <summary>The version in use, "1.6.1".</summary>
+    public static string Version { get; } = typeof(Updater).Assembly.GetName().Version?.ToString(3) ?? "";
+
+    /// <summary>The version of the update that is ready.</summary>
     public static string? ReadyVersion => _ready?.Version?.ToString();
 
     /// <summary>
     /// Asks GitHub for a newer release and downloads it, if there is one. Velopack fetches only the difference
     /// from this version when it can. A release that is already downloaded is not fetched again.
     /// </summary>
-    public static Task<State> CheckAsync() => Task.Run(async () =>
+    /// <param name="downloading">Told how far a download is, 0 to 100, on the thread pool.</param>
+    public static Task<State> CheckAsync(Action<int>? downloading = null) => Task.Run(async () =>
     {
         await Gate.WaitAsync();
         try
@@ -96,7 +100,7 @@ public static class Updater
             try
             {
                 if (await manager.CheckForUpdatesAsync() is not { } info) return _ready is null ? State.UpToDate : State.Ready;
-                await manager.DownloadUpdatesAsync(info);
+                await manager.DownloadUpdatesAsync(info, downloading);
                 _ready = info.TargetFullRelease;
                 return State.Ready;
             }
@@ -120,10 +124,12 @@ public static class Updater
     /// Hands the update to Velopack's updater, which waits for this launcher to close, swaps in the new version
     /// and starts it again. The caller closes the window right after, the normal way, so nothing is cut off.
     /// </summary>
-    public static bool InstallAfterExit()
+    /// <param name="toConsole">It comes back into console mode, and the updater shows no window of its own meanwhile:
+    /// a controller could not answer it.</param>
+    public static bool InstallAfterExit(bool toConsole = false)
     {
         if (_manager is not { } manager || _ready is not { } ready) return false;
-        manager.WaitExitThenApplyUpdates(ready, silent: false, restart: true);
+        manager.WaitExitThenApplyUpdates(ready, silent: toConsole, restart: true, restartArgs: toConsole ? [PcControls.ConsoleArgument] : null);
         return true;
     }
 
