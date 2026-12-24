@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- In console mode, the picture of the game console mode opens on is as sharp as the screen. It was loaded before the screen had a size, so it came out at 1280 pixels wide and stayed that way, which looked blocky on a larger screen, most of all with a 4K picture of your own.
+
 ## [1.6.0] - 2026-12-24
 
 ### Added

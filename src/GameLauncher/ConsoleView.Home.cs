@@ -2,6 +2,7 @@ using System.Numerics;
 using GameLauncher.Models;
 using GameLauncher.Services;
 using Microsoft.UI.Composition;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -581,7 +582,8 @@ public sealed partial class ConsoleView
 
     private BitmapImage ArtBitmap(string path)
     {
-        if (_art.TryGetValue(path, out var known))
+        // One kept from a smaller screen (or another display) is decoded again at this one's size.
+        if (_art.TryGetValue(path, out var known) && known.DecodePixelWidth >= DecodeWidth(1))
         {
             _artOrder.Remove(path);
             _artOrder.AddFirst(path);
@@ -589,6 +591,7 @@ public sealed partial class ConsoleView
         }
         var bitmap = NewBitmap(path);
         _art[path] = bitmap;
+        _artOrder.Remove(path);
         _artOrder.AddFirst(path);
         while (_artOrder.Count > 5)
         {
@@ -600,10 +603,21 @@ public sealed partial class ConsoleView
 
     /// <summary>Decoded at the screen's width, which is the size it is shown at either way (times <paramref name="zoom"/>
     /// for a picture shown enlarged past its film bars, so it stays as sharp).</summary>
-    private BitmapImage NewBitmap(string path, double zoom = 1)
+    private BitmapImage NewBitmap(string path, double zoom = 1) =>
+        new() { DecodePixelWidth = DecodeWidth(zoom), UriSource = new Uri(path) };
+
+    /// <summary>
+    /// The screen's width in pixels, times <paramref name="zoom"/>. The view's own width isn't enough: as console
+    /// mode opens, the picture of the game it opens on is asked for before the view has been laid out (its width is
+    /// still 0), so the display the window fills says how wide it will be. Going by the view alone, that picture was
+    /// decoded at a fixed 1280 pixels and kept that way, which showed as blocky on a larger screen.
+    /// </summary>
+    private int DecodeWidth(double zoom)
     {
-        var width = (int)Math.Ceiling(Math.Max(ActualWidth, 1280) * (XamlRoot?.RasterizationScale ?? 1) * zoom);
-        return new BitmapImage { DecodePixelWidth = width, UriSource = new Uri(path) };
+        var pixels = ActualWidth * (XamlRoot?.RasterizationScale ?? 1);
+        if (XamlRoot?.ContentIslandEnvironment is { } island)
+            pixels = Math.Max(pixels, DisplayArea.GetFromWindowId(island.AppWindowId, DisplayAreaFallback.Nearest).OuterBounds.Width);
+        return (int)Math.Ceiling(Math.Max(pixels, 1280) * zoom);
     }
 
     // ---------- Music: the focused game's own, else the launcher's theme ----------
