@@ -97,9 +97,9 @@ public static partial class ArtLibrary
         }
     }
 
-    /// <summary>The game's screenshots fit for all ages, in the store's order, at most <see cref="SceneCount"/>.
+    /// <summary>The game's screenshots fit for all ages, in the store's order, at most <paramref name="most"/>.
     /// Null when Steam gave no clear answer.</summary>
-    private static async Task<List<string>?> ScreenshotsAsync(uint appId, bool large)
+    private static async Task<List<string>?> ScreenshotsAsync(uint appId, bool large, int most = SceneCount)
     {
         var request = "{\"ids\":[{\"appid\":" + appId + "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"},"
                       + "\"data_request\":{\"include_screenshots\":true}}";
@@ -118,7 +118,7 @@ public static partial class ArtLibrary
                 if (Str(shot, "filename") is { } file && file.StartsWith("steam/", StringComparison.Ordinal))
                     shots.Add((Num(shot, "ordinal") ?? uint.MaxValue, file));
         }
-        return shots.OrderBy(s => s.Order).Take(SceneCount)
+        return shots.OrderBy(s => s.Order).Take(most)
                     .Select(s => Images + (large ? s.File : Sized(s.File, "1920x1080"))).ToList();
     }
 

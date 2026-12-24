@@ -206,6 +206,10 @@
                                                IsTextScaleFactorEnabled="False" FontStretch="Condensed" LineHeight="31"
                                                LineStackingStrategy="BlockLineHeight" Foreground="White" TextWrapping="Wrap" MaxLines="5" />
                                     <Border BorderThickness="1" CornerRadius="12" BorderBrush="#1FFFFFFF" />
+                                    <Border x:Name="FavoriteOnTile" x:Load="{x:Bind Favorite}" Width="36" Height="36" Margin="10" CornerRadius="18"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Background="#A6101216">
+                                        <FontIcon Glyph="&#xE735;" FontSize="16" Foreground="White" IsTextScaleFactorEnabled="False" />
+                                    </Border>
                                 </Grid>
                             </DataTemplate>
                         </GridView.ItemTemplate>

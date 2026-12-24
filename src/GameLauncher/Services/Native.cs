@@ -88,6 +88,33 @@ internal static unsafe partial class Native
         return ids.Take((int)(bytes / sizeof(int))).Where(id => id > 4).ToArray();
     }
 
+    /// <summary>When a process started, or null when it is gone or Windows won't say.</summary>
+    public static DateTime? ProcessStart(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.StartTime.ToUniversalTime();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    /// <summary>Something to wait on that is set once the process ends, or null when Windows doesn't allow that for this one.</summary>
+    public static WaitHandle? EndOf(int pid) =>
+        OpenProcess(0x00100000 /* SYNCHRONIZE */, false, pid) is var handle and not 0 ? new ProcessEnd(handle) : null;
+
+    private sealed partial class ProcessEnd : WaitHandle
+    {
+        public ProcessEnd(nint process) => SafeWaitHandle = new(process, ownsHandle: true);
+    }
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryUnbiasedInterruptTime(out ulong time);
+
+    /// <summary>How long the PC has been running, in ticks (10 million a second), without the time it slept.</summary>
+    public static ulong AwakeTime() => QueryUnbiasedInterruptTime(out var time) ? time : 0;
+
     // ---------- Windows (the ones in Alt+Tab) ----------
 
     [LibraryImport("user32.dll")]

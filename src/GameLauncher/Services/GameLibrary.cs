@@ -112,6 +112,16 @@ public static class GameLibrary
         try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>The cover or banner you picked for a game (a copy made by <see cref="CopyArt"/>), or null when it has the
+    /// automatic one.</summary>
+    public static string? OwnPicture(Game game, bool banner)
+    {
+        var path = game.IsAdded ? banner ? game.HeroPath : game.CoverPath : banner ? game.UserBanner : game.UserCover;
+        if (path is null || !File.Exists(path)) return null;
+        // On a game you added, only its folder tells yours from one that was found or made.
+        return !game.IsAdded || ArtDir.Equals(Path.GetDirectoryName(path), StringComparison.OrdinalIgnoreCase) ? path : null;
+    }
+
     // Folders inside a game's folder: the game's name is further up.
     private static readonly HashSet<string> InnerFolders = new(StringComparer.OrdinalIgnoreCase)
     {

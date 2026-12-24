@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         // Keys go somewhere from the start (typing anywhere searches), without a keyboard focus ring at launch.
         // Not while it starts in the tray: that would take the front from the app in use (ComeUp does it then).
         Root.Loaded += (_, _) => { if (AppWindow.IsVisible) SearchButton.Focus(FocusState.Pointer); };
+        AtStart(() => { var games = _games.ToList(); _ = Task.Run(() => Playtime.Recover(games)); });
         AtStart(async () => await RescanAsync(quiet: _games.Count > 0));
     }
 
@@ -702,6 +703,7 @@ public sealed partial class MainWindow : Window
         try
         {
             GameLibrary.Launch(game, quiet: _inConsole && !quick);
+            Playtime.Follow(game);
             var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
             var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
             _consoleWatch?.Cancel();

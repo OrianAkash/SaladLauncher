@@ -58,7 +58,8 @@ public sealed partial class ConsoleView
         _settingGrid = true;
         LibraryGrid.ItemsSource = new GameCollection(_libraryGames);
         _settingGrid = false;
-        _gridIndex = keepGame is null ? 0 : Math.Max(0, _libraryGames.IndexOf(keepGame));
+        var kept = keepGame is null ? 0 : _libraryGames.FindIndex(g => g.Id == keepGame.Id); // a scan makes new copies
+        _gridIndex = kept >= 0 ? kept : Math.Clamp(_gridIndex, 0, Math.Max(0, _libraryGames.Count - 1));
         if (_zone == Zone.Grid)
         {
             if (_libraryGames.Count == 0) { _zone = _searching ? (_keysOpen ? Zone.Keys : Zone.Bar) : Zone.Filters; RefreshFocus(); }
@@ -151,6 +152,7 @@ public sealed partial class ConsoleView
                 break;
             case Pad.Down when (row + 1) * _columns < count: MoveGrid(Math.Min(_gridIndex + _columns, count - 1)); break;
             case Pad.A when _gridIndex < count: PlayFromGrid(_libraryGames[_gridIndex]); break;
+            case Pad.X when _gridIndex < count: OpenGamePage(_libraryGames[_gridIndex]); break;
             case Pad.B when _searching: CloseSearch(); break;
             case Pad.B: GoHome(); break;
             case Pad.Left or Pad.Right or Pad.Down: UiSound.Play(UiSound.Kind.Bump); break;

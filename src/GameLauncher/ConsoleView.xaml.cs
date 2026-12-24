@@ -13,7 +13,7 @@ using Windows.System;
 namespace GameLauncher;
 
 /// <summary>What console mode needs from the window around it.</summary>
-internal interface IConsoleHost
+internal partial interface IConsoleHost
 {
     /// <summary>The games to show (none hidden), most recently played first.</summary>
     IReadOnlyList<Game> ConsoleGames { get; }
@@ -74,6 +74,7 @@ public sealed partial class ConsoleView : UserControl
         BuildBar();
         BuildKeyboard();
         BuildMenu();
+        SetUpGamePage();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
@@ -195,9 +196,10 @@ public sealed partial class ConsoleView : UserControl
     internal void GamesChanged()
     {
         if (Visibility != Visibility.Visible) return;
-        var focused = FocusedShelfGame;
-        var index = focused is null ? 0 : Math.Max(0, ShelfGames().ToList().IndexOf(focused));
-        BuildShelf(focus: index, entering: false);
+        // The highlight stays on its game, wherever that is in the row now (a scan makes new copies, so by id). A game
+        // that is gone leaves it where it was.
+        var index = FocusedShelfGame is { } focused ? ShelfGames().FindIndex(g => g.Id == focused.Id) : _shelfIndex;
+        BuildShelf(focus: index < 0 ? _shelfIndex : index, entering: false);
         if (_library) FillLibrary(keep: true);
         RefreshFocus();
     }

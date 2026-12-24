@@ -73,7 +73,8 @@ public sealed partial class ConsoleView
 
         // From the home screen the game's picture and logo are already there: the same ones carry on, and everything
         // around them goes.
-        var here = !_library && FocusedShelfGame?.Id == game.Id;
+        var mark = MarkOnScreen(game);
+        var here = mark is not null;
         ShowStartArt(game, here);
         ShowStartWash(game);
         ElementCompositionPreview.GetElementVisual(StartBlack).Opacity = 0;
@@ -84,7 +85,7 @@ public sealed partial class ConsoleView
         {
             // The logo settles down to where the buttons were; from the library it rises in instead.
             var rest = 1080 - StartMark.Margin.Bottom - StartMark.Height;
-            var from = here ? (float)(InfoMark.TransformToVisual(Design).TransformPoint(default).Y - rest) : 28;
+            var from = mark is not null ? (float)(mark.TransformToVisual(Design).TransformPoint(default).Y - rest) : 28;
             var glide = _c.CreateVector3KeyFrameAnimation();
             glide.InsertKeyFrame(0, new Vector3(0, from, 0));
             glide.InsertKeyFrame(1, Vector3.Zero, _c.CreateCubicBezierEasingFunction(new(0.4f, 0f), new(0.1f, 1f)));

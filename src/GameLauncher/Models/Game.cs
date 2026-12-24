@@ -71,6 +71,9 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public string? LogoPath { get; set; }
     public DateTime? LastPlayed { get; set; }
     public bool Hidden { get; set; }
+    /// <summary>Always in console mode's home row, right after the game played last.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Favorite { get; set; }
 
     /// <summary>Source shown for games the user added themselves (like Steam's "non-Steam game").</summary>
     public const string AddedSource = "Added";
@@ -112,7 +115,7 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public void TakeEdits(Game previous)
     {
         if (IsAdded) return; // no scan makes a new copy of it: everything on it is yours already
-        (UseTurbo, ShowFps, UserArguments) = (previous.UseTurbo, previous.ShowFps, previous.UserArguments);
+        (Favorite, UseTurbo, ShowFps, UserArguments) = (previous.Favorite, previous.UseTurbo, previous.ShowFps, previous.UserArguments);
         (UserName, UserCover, UserBanner) = (previous.UserName, previous.UserCover, previous.UserBanner);
         Name = UserName ?? ScannedName ?? Name;
         // This is a fresh scan (RememberScanned), so the launcher's own pictures are the Scanned ones.
