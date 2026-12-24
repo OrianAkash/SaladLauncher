@@ -68,17 +68,18 @@ A full screen home for playing from the couch with a controller. Any controller 
 - **The top bar** shows Home and Library, search and the quick menu, a green mark while Turbo is on, the controller's battery (when it has one), and the time.
 - **Speed:** console mode is built the first time you open it (about 80 ms), costs nothing until then, and opens again in about 35 ms. The controller is read 60 times a second only while console mode is in front; on the desktop, ten times a second, only to notice Menu.
 
-| Controller | Keyboard | Does |
-|---|---|---|
-| D-pad or left stick | Arrow keys | Move the highlight |
-| A | Enter or Space | Play, pick |
-| B | Esc or Backspace | Back |
-| LB / RB | Page Up / Page Down | Home and Library, or the launcher filter in the library |
-| LT / RT | | Home / Library |
-| View | | Switch between Home and Library |
-| Y | Type anything | Search |
-| Menu | F10 or the menu key | Quick menu |
-| | F11 | Leave console mode |
+| Xbox | PlayStation | Keyboard | Does |
+|---|---|---|---|
+| D-pad or left stick | D-pad or left stick | Arrow keys | Move the highlight |
+| A | Cross | Enter or Space | Play, pick |
+| B | Circle | Esc or Backspace | Back |
+| LB / RB | L1 / R1 | Page Up / Page Down | Home and Library, or the launcher filter in the library |
+| LT / RT | L2 / R2 | | Home / Library |
+| View | Create or Share | | Switch between Home and Library |
+| Y | Triangle | Type anything | Search |
+| Menu | Options | F10 or the menu key | Quick menu |
+| Xbox button | PS button | | From a game to the home screen, and back |
+| | | F11 | Leave console mode |
 
 ## FPS counter
 
