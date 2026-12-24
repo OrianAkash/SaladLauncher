@@ -74,6 +74,7 @@ public sealed partial class ConsoleView : UserControl
         BuildBar();
         BuildKeyboard();
         BuildMenu();
+        BuildAchievements();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
@@ -110,6 +111,7 @@ public sealed partial class ConsoleView : UserControl
         SetPointer(visible: true);
         Focus(FocusState.Programmatic);
         Wake();
+        AchievementsSoon(1500);
 
         // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
@@ -183,6 +185,7 @@ public sealed partial class ConsoleView : UserControl
             if (_zone is Zone.Shelf or Zone.Play) RefreshFocus();
         }
         Wake();
+        AchievementsSoon(800, 6000, 20000); // the store may still be writing down what was unlocked
     }
 
     /// <summary>A game is starting, or has just closed: the controller works whichever window has the front.</summary>
@@ -200,6 +203,7 @@ public sealed partial class ConsoleView : UserControl
         BuildShelf(focus: index, entering: false);
         if (_library) FillLibrary(keep: true);
         RefreshFocus();
+        AchievementsSoon(1500);
     }
 
     /// <summary>The design canvas is 1080 tall and as wide as the screen's shape, so the Viewbox fills the screen exactly.</summary>

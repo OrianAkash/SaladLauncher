@@ -50,9 +50,11 @@ internal static partial class Achievements
     {
         var unlocked = new Dictionary<string, (int Bits, Dictionary<string, int> Times)>();
         var mine = new KeyValues(ReadAll(files[1]));
+        var found = false;
         while (mine.Next())
         {
             if (!mine.IsMap) continue;
+            found = true;
             while (mine.Next()) // in "cache"
             {
                 if (!mine.IsMap) continue;
@@ -67,6 +69,8 @@ internal static partial class Achievements
                 unlocked[group] = (bits, times);
             }
         }
+
+        if (!found) throw new InvalidDataException("empty"); // not known, which isn't the same as nothing unlocked
 
         var list = new List<Achievement>();
         var all = new KeyValues(ReadAll(files[0]));
@@ -200,6 +204,7 @@ internal static partial class Achievements
             }
             if (number != 0) unlocked[number] = FromSeconds((long)seconds);
         }
+        if (unlocked.Count == 0) throw new InvalidDataException("empty"); // not known, which isn't the same as nothing unlocked
 
         using var zip = new ZipArchive(new MemoryStream(ReadAll(files[0])), ZipArchiveMode.Read);
         var texts = zip.Entries.Where(e => e.FullName.EndsWith("_loc.txt", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -246,7 +251,7 @@ internal static partial class Achievements
             .Select(r => new Achievement
             {
                 Key = r[0] ?? "", Name = r[1]!.Trim(), Description = r[2]?.Trim() ?? "", Hidden = r[3] == "0", Unlocked = !string.IsNullOrEmpty(r[4]),
-                When = FromText(r[4]), Icon = r[5], LockedIcon = r[6],
+                When = FromText(r[4]), Icon = r[5]?.Replace("_gac_60", ""), LockedIcon = r[6]?.Replace("_gac_60", ""), // as large as they come
                 Rate = double.TryParse(r[7], NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) && rate > 0 ? rate : null,
             })];
 

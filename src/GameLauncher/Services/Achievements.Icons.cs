@@ -32,12 +32,14 @@ internal static partial class Achievements
 
     /// <summary>The file with an achievement's picture, fetched now if it isn't here yet. Null when there is none or it can't
     /// be had now.</summary>
-    public static Task<string?> IconAsync(string icon) => Task.Run(async () =>
+    /// <param name="wanted">Asked once it is this one's turn: it may have gone off the screen while others were fetched.</param>
+    public static Task<string?> IconAsync(string icon, Func<bool> wanted) => Task.Run(async () =>
     {
         var name = Path.Combine(IconDir, Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(icon))));
         await IconTurns.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (!wanted()) return null;
             foreach (var kept in new[] { name + ".jpg", name + ".png" }) if (File.Exists(kept)) return kept;
             var bytes = icon.StartsWith("https://", StringComparison.Ordinal) ? await FetchAsync(icon).ConfigureAwait(false) : FromZip(icon);
             if (bytes is null || Kind(bytes) is not { } kind) return null;

@@ -52,7 +52,7 @@ public sealed partial class ConsoleView
 
         // On screen, while its page is
         public Grid? Row;
-        public FontIcon? Icon;
+        public FrameworkElement? Icon;
         public TextBlock? Label;
         public FrameworkElement? Trailing;
         public Action<bool>? Refresh;
@@ -104,6 +104,7 @@ public sealed partial class ConsoleView
                 // It needs a one time permission set up from the desktop (it may need a sign out).
                 Blocked = () => !FrameRate.Settings.On && !FrameRate.HasAccess(),
             },
+            new MenuRow(TrophyGlyph, "Achievements") { Rule = true, Act = () => { CloseMenu(); OpenAllAchievements(); } },
             new MenuRow("\uE713", "Settings") { Opens = _settingsMenu, Rule = true },
             new MenuRow("\uE73F", "Desktop mode")
             {
@@ -212,7 +213,7 @@ public sealed partial class ConsoleView
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Icon = new FontIcon { Glyph = row.Glyph, FontSize = 22, IsTextScaleFactorEnabled = false };
+            row.Icon = MakeIcon(row.Glyph, 22);
             row.Label = new TextBlock
             {
                 FontSize = 23, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false, TextTrimming = TextTrimming.Clip,
@@ -289,7 +290,7 @@ public sealed partial class ConsoleView
             var ink = focused ? Ink : White;
             var text = row.Text();
             var says = text;
-            if (row.Icon is not null) row.Icon.Foreground = ink;
+            if (row.Icon is not null) Tint(row.Icon, ink);
             if (row.Label is not null) (row.Label.Foreground, row.Label.Text) = (ink, text);
             switch (row.Trailing)
             {

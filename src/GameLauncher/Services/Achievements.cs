@@ -85,6 +85,7 @@ internal static partial class Achievements
 
     private static readonly SemaphoreSlim Turn = new(1);
     private static readonly Dictionary<string, string> Stamps = []; // game id: its files as they were last read
+    private static readonly HashSet<string> Noted = []; // could not be read, said once in the log
     private static volatile Dictionary<string, GameAchievements> _all = [];
 
     /// <summary>What is known about a game, or null. From memory, so it can be asked while drawing.</summary>
@@ -124,7 +125,7 @@ internal static partial class Achievements
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
                     // Being written right now, or damaged: as it was, and tried again next time.
-                    if (known is null) App.Note($"achievements: {id} not read ({e.GetType().Name}: {e.Message})");
+                    if (known is null && Noted.Add(id)) App.Note($"achievements: {id} not read ({e.GetType().Name}: {e.Message})");
                 }
                 changed |= read != known;
                 if (read is not null) now[id] = read;
