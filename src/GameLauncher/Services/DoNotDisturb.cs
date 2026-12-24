@@ -21,7 +21,7 @@ namespace GameLauncher.Services;
 /// - leaving console mode, or closing the launcher
 /// - the guard (--quiet-guard), which waits for the launcher to go: a crash, Task Manager, or Windows shutting down
 /// - a line in Windows' own list of things to run once at the next sign in (--quiet-restore): the power went out
-/// - the launcher itself, the next time it starts.
+/// - the launcher itself, the next time it starts, or its uninstaller.
 /// A level the user picks meanwhile is theirs and stays.
 /// </summary>
 internal static partial class DoNotDisturb

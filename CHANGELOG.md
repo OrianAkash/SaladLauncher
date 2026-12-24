@@ -4,12 +4,12 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
 ### Added
 
 - Starting a game in console mode looks like it does on a console. The row clears away, the game's picture and logo fill the screen with a small ring under them, and the game comes up out of black once it really draws. The windows in between (Steam's, the taskbar, the game's own empty first one) stay behind the picture. If a store asks something, or the game has a launcher of its own, that shows over the picture so you can answer it. EA's banner, the EA app and Epic's updates stay behind the picture, and when Epic asks which save to use, the start carries on by itself once you picked. Press B to go back to the row.
-
 - Quitting a game takes you straight back to console mode, which fades up out of black. It used to take a few seconds, or minutes after a very short game, and the EA app or another store's launcher could be in front until then.
-
 - No Windows notifications while console mode is open, also while a game you started from it runs. They wait in the notification center, and your own setting comes back when you leave console mode or close the launcher, also after a crash, a restart or a power cut. Alarms still sound.
 
 ### Changed
@@ -97,7 +97,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...v1.4.0
