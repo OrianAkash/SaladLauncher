@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 
 - Game settings: right click a game to give it its own Turbo and FPS counter setting (Default, Always on or Always off), whatever the switch and the FPS counter page say. A game set to Always off stays without Turbo in console mode too, and turning either off while the game runs works at once.
@@ -61,7 +63,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.0.0...v1.1.0
