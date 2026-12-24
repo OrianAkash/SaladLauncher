@@ -6,7 +6,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ### Fixed
 
-- In console mode, the picture of the game console mode opens on is as sharp as the screen. It was loaded before the screen had a size, so it came out at 1280 pixels wide and stayed that way, which looked blocky on a larger screen, most of all with a 4K picture of your own.
+- Console mode's backgrounds are as sharp as your screen. The picture of the game console mode opens on was loaded before the screen had a size, so it came out at 1280 pixels wide and stayed that way, which looked blocky on a larger screen, most of all with a 4K picture of your own. And a picture larger than the screen, such as a 4K one, is now shrunk to it with a high quality filter, which keeps more of its fine detail.
+- Going from one game to the next in console mode, a banner no longer shows over the top of the picture before it while that picture's bottom half stays: the whole screen changes in one fade.
 
 ## [1.6.0] - 2026-12-24
 

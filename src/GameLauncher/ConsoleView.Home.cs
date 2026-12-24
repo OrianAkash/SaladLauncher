@@ -467,7 +467,7 @@ public sealed partial class ConsoleView
         _revealTicket++;
         if (path is null)
         {
-            ShadeFor(full: false);
+            ShadeFor(full: false, QuickFade);
             ArtFrameA.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameB.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
@@ -514,10 +514,12 @@ public sealed partial class ConsoleView
     /// </summary>
     private const float FullShade = 0.35f, FullWash = 0.45f;
 
-    private void ShadeFor(bool full)
+    /// <summary>Changes as long as the picture takes to fade in (<paramref name="over"/>), so the bottom of the screen
+    /// comes with the rest of it.</summary>
+    private void ShadeFor(bool full, TimeSpan over)
     {
-        ShadeUnder.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(600) };
-        WashLayer.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(600) };
+        if (ShadeUnder.OpacityTransition?.Duration != over) ShadeUnder.OpacityTransition = new ScalarTransition { Duration = over };
+        if (WashLayer.OpacityTransition?.Duration != over) WashLayer.OpacityTransition = new ScalarTransition { Duration = over };
         ShadeUnder.Opacity = full ? FullShade : 1;
         WashLayer.Opacity = full ? FullWash : 1;
     }
@@ -525,8 +527,8 @@ public sealed partial class ConsoleView
     private async void Reveal(Image image)
     {
         var height = Fit(image);
-        ShadeFor(full: height >= ArtLayer.ActualHeight);
         var frame = FrameOf(image);
+        ShadeFor(full: height >= ArtLayer.ActualHeight, frame.OpacityTransition?.Duration ?? QuickFade);
         var ticket = _revealTicket;
         frame.Opacity = 1;
         // The one before stays whole under the new one until it is covered, so the screen never dips darker
@@ -575,9 +577,21 @@ public sealed partial class ConsoleView
             image.RenderTransform = new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
         }
         else image.RenderTransform = null;
-        frame.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        if (frame.Children.Count > 1) frame.Children[1].Opacity = wide ? 1 : 0; // the fade into the dark below
-        return wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
+        // A banner's frame still fills the screen, dark under the banner, so as it fades in it covers the picture
+        // before it whole. Ending at the banner's foot, it showed the new picture's top over the old one's bottom
+        // until the fade was done, and then the bottom changed.
+        var shown = wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
+        frame.VerticalAlignment = VerticalAlignment.Stretch;
+        frame.Background = wide ? Stage.Background : null;
+        image.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        image.Height = wide ? shown : double.NaN;
+        if (frame.Children.Count > 1 && frame.Children[1] is FrameworkElement fade) // the fade into the dark below
+        {
+            fade.Opacity = wide ? 1 : 0;
+            fade.VerticalAlignment = VerticalAlignment.Top;
+            fade.Height = wide ? shown : double.NaN;
+        }
+        return shown;
     }
 
     private BitmapImage ArtBitmap(string path)
@@ -602,9 +616,29 @@ public sealed partial class ConsoleView
     }
 
     /// <summary>Decoded at the screen's width, which is the size it is shown at either way (times <paramref name="zoom"/>
-    /// for a picture shown enlarged past its film bars, so it stays as sharp).</summary>
-    private BitmapImage NewBitmap(string path, double zoom = 1) =>
-        new() { DecodePixelWidth = DecodeWidth(zoom), UriSource = new Uri(path) };
+    /// for a picture shown enlarged past its film bars, so it stays as sharp). A larger picture is shrunk to it with
+    /// the sharper filter first (SharpPicture), so its pixels come a moment later: the picture shows once they are
+    /// here, as it waits for any picture to be decoded.</summary>
+    private BitmapImage NewBitmap(string path, double zoom = 1)
+    {
+        var width = DecodeWidth(zoom);
+        var bitmap = new BitmapImage { DecodePixelWidth = width };
+        Fill(bitmap, path, width);
+        return bitmap;
+    }
+
+    private static async void Fill(BitmapImage bitmap, string path, int width)
+    {
+        using var sharp = await SharpPicture.ShrinkAsync(path, width);
+        if (sharp is not null)
+            try
+            {
+                await bitmap.SetSourceAsync(sharp);
+                return;
+            }
+            catch (Exception) { } // the BitmapImage reads the file itself, as below
+        bitmap.UriSource = new Uri(path);
+    }
 
     /// <summary>
     /// The screen's width in pixels, times <paramref name="zoom"/>. The view's own width isn't enough: as console
