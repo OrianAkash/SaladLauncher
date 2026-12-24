@@ -8,7 +8,7 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 - The Xbox button, or the PS button on a PlayStation controller, brings console mode's home screen up over a game while the game stays open. **Resume** goes back into it and **Close game** closes it (it asks first). From there you can also change the volume, look through your library or put the PC to sleep. Playing another game asks to close the open one first. A game you started somewhere else is found too.
 - PlayStation controllers work in console mode, by cable or Bluetooth, without another program: DualSense, DualSense Edge and DualShock 4. The on screen keyboard shows the buttons of the controller you hold.
-- Your controller gives a short, light tick as you move through console mode's menus, and a firmer one at the end of a row. **Vibration** in the quick menu's settings turns it off.
+- Your controller gives a short, light tick when you reach the end of a row in console mode, and a longer one when a game starts. **Vibration** in the quick menu's settings turns it off.
 
 ### Fixed
 
