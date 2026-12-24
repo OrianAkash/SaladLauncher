@@ -94,6 +94,7 @@ public sealed partial class ConsoleView : UserControl
         RefreshFocus();
         RefreshStatus();
         StartClock();
+        _pointerNotes = 0;
         _padInUse = false;
         SetPointer(visible: true);
         Focus(FocusState.Programmatic);
@@ -261,8 +262,9 @@ public sealed partial class ConsoleView : UserControl
     // Hidden while the controller is in use, back as soon as the mouse is really moved (a nudge of the desk doesn't
     // count), clicked or scrolled. Windows keeps a show count for the thread, and other code sharing this thread's
     // input can move it (bringing the window to the front attaches it to another app's input for a moment, a game's
-    // that hid its own pointer, say), so each change sets the count to exactly shown (0) or hidden (-1) instead of
-    // stepping it once and hoping.
+    // that hid its own pointer, say; and WinUI shows it again by itself when the mouse is nudged), so each change sets
+    // the count to exactly shown (0) or hidden (-1) instead of stepping it once and hoping, and every controller
+    // press hides it again, whatever showed it meanwhile.
 
     [LibraryImport("user32.dll", EntryPoint = "ShowCursor")]
     private static partial int ShowCursorNative([MarshalAs(UnmanagedType.Bool)] bool show);
@@ -276,13 +278,14 @@ public sealed partial class ConsoleView : UserControl
     private const int MoveToShow = 12; // how far the mouse has to move to bring the pointer back
 
     private bool _cursorHidden, _padInUse;
+    private int _pointerNotes; // lines written this time in console mode about a count something else moved
     private Windows.Foundation.Point? _hiddenAt; // where the mouse was once the pointer hid (its first move after)
 
     /// <summary>The controller was used (or opened console mode): the pointer would only be in the way.</summary>
     internal void PadUsed()
     {
         _padInUse = true;
-        if (!_cursorHidden) SetPointer(visible: false);
+        SetPointer(visible: false); // every press: a nudge of the mouse may have brought it back without a word
     }
 
     private void ShowPointer()
@@ -293,14 +296,19 @@ public sealed partial class ConsoleView : UserControl
 
     private void SetPointer(bool visible)
     {
+        var was = _cursorHidden;
         _cursorHidden = !visible;
         _hiddenAt = null;
         var goal = visible ? 0 : -1;
         var count = ShowCursorNative(visible);
-        for (var i = 0; i < 64 && count != goal; i++) count = ShowCursorNative(count < goal);
+        var before = count + (visible ? -1 : 1);
+        for (var i = 0; i < 1000 && count != goal; i++) count = ShowCursorNative(count < goal);
         // The new state shows at once, not only when the mouse next moves: gone, or the arrow (console mode has no other).
         if (_windowActive) SetCursorNative(visible ? LoadCursorNative(0, 32512 /* IDC_ARROW */) : 0);
-        if (TestKeys) App.Note($"console: pointer {(visible ? "shown" : "hidden")}, count {count}");
+        // A count that something else moved means the pointer showed or hid by itself: worth a line, a few at most.
+        var moved = before != (was ? -1 : 0);
+        if (TestKeys || (moved && _pointerNotes++ < 5))
+            App.Note($"console: pointer {(visible ? "shown" : "hidden")}, count was {before}{(moved ? " (moved by something else)" : "")}");
     }
 
     private void PointerSeen(PointerRoutedEventArgs e)
