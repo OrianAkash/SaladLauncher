@@ -4,6 +4,13 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Covers the launcher found on Steam no longer stay missing after it opens until you press Rescan. A cover that is gone from the disk is fetched again by itself, and so is one that failed to download.
+- When Steam can't be reached as the launcher starts, it tries again by itself after a few seconds, then half a minute, then three minutes.
+- One game Steam fails to answer for no longer keeps the others from getting their covers, and pressing Rescan while covers are still being fetched is no longer ignored.
+- Two launchers open at once no longer delete each other's pictures.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

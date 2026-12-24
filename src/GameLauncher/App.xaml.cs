@@ -6,8 +6,14 @@ public partial class App : Application
 {
     private Window? _window;
 
+    /// <summary>
+    /// Where the library, settings and art are kept. Tests set GAMELAUNCHER_DATA to a folder of their own, so a launcher
+    /// being tried out never touches the real library.
+    /// </summary>
     public static readonly string DataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
+        Environment.GetEnvironmentVariable("GAMELAUNCHER_DATA") is { Length: > 0 } test && Path.IsPathFullyQualified(test)
+            ? Path.GetFullPath(test)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
 
     /// <summary>Started with Windows to wait in the tray: no window until it is asked for.</summary>
     public static readonly bool StartsInTray = Environment.GetCommandLineArgs().Contains(Services.PcControls.TrayArgument);

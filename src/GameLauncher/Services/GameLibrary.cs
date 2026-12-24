@@ -8,9 +8,7 @@ namespace GameLauncher.Services;
 /// <summary>Loads the cached list, runs the scanners, and launches games.</summary>
 public static class GameLibrary
 {
-    private static readonly string DataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLauncher");
-    private static readonly string CacheFile = Path.Combine(DataDir, "games.json");
+    private static readonly string CacheFile = Path.Combine(App.DataDir, "games.json");
     private static readonly Lock SaveLock = new();
 
     public static readonly IGameScanner[] Scanners =
@@ -40,7 +38,7 @@ public static class GameLibrary
         {
             try
             {
-                Directory.CreateDirectory(DataDir);
+                Directory.CreateDirectory(App.DataDir);
                 var tmp = CacheFile + ".tmp";
                 using (var fs = File.Create(tmp))
                     JsonSerializer.Serialize(fs, games.ToList(), GameJsonContext.Default.ListGame);
@@ -91,7 +89,7 @@ public static class GameLibrary
 
     // ---------- Games added by hand ----------
 
-    private static readonly string ArtDir = Path.Combine(DataDir, "art");
+    private static readonly string ArtDir = Path.Combine(App.DataDir, "art");
 
     /// <summary>
     /// Copies chosen art into the launcher's own folder, so moving or deleting the original doesn't
