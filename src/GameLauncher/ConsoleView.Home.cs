@@ -286,6 +286,7 @@ public sealed partial class ConsoleView
             InfoMeta.Text = Game.Plural(_host.ConsoleGames.Count, "game");
             InfoSource.Text = "";
             PlayLabel.Text = "Open";
+            PlayGlyph.Visibility = Visibility.Visible;
             PlayGlyph.Glyph = "";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, "Open the library");
         }
@@ -298,11 +299,9 @@ public sealed partial class ConsoleView
             if (logo is BitmapImage { PixelWidth: > 0 }) InfoLogo.Opacity = 1; // already decoded: no fade
             InfoTitle.Visibility = logo is null ? Visibility.Visible : Visibility.Collapsed;
             InfoTitle.Text = game.CoverTitle;
-            InfoMeta.Text = game.LastPlayed is null ? "Not played yet" : game.LastPlayedText;
             InfoSource.Text = game.SourceLabel;
-            PlayLabel.Text = "Play";
             PlayGlyph.Glyph = "";
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, game.PlayLabel);
+            RefreshRunning(); // Play or Resume, and since when
         }
         RefreshInfoActions();
         ShowArt(game, immediate);
@@ -686,11 +685,11 @@ public sealed partial class ConsoleView
 
     private async void PickMusic()
     {
-        if (!PcControls.Settings.Music || !_awake || Visibility != Visibility.Visible) return;
+        if (!PcControls.Settings.Music || !_awake || _running is not null || Visibility != Visibility.Visible) return;
         var ticket = ++_musicTicket;
         var game = _library ? null : FocusedShelfGame;
         var track = game is null ? null : await GameMusic.TrackAsync(game);
-        if (ticket != _musicTicket || !_awake || !PcControls.Settings.Music) return;
+        if (ticket != _musicTicket || !_awake || _running is not null || !PcControls.Settings.Music) return;
         ConsoleMusic.Play(track ?? ConsoleMusic.Theme);
     }
 

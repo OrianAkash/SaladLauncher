@@ -15,8 +15,9 @@ namespace GameLauncher;
 /// - Turbo is on for every game started in console mode (unless Game settings says Always off for it), without
 ///   pausing Windows services: that needs Windows' permission prompt, which a controller can't answer (Orian's
 ///   call). Leaving puts the Turbo switch back to the user's own setting.
-/// - The controller is read only while the window is in front: every frame in console mode, ten times a second
-///   on the desktop (only to notice Menu). A game in front has it to itself.
+/// - The controller is read while the window is in front: every frame in console mode, ten times a second on the
+///   desktop (only to notice Menu). A game in front has it to itself, but for the Xbox or PlayStation button,
+///   which brings console mode to the front.
 /// - Windows' notifications are off from going in to going out, games included (Services/DoNotDisturb.cs).
 /// - Out: Desktop mode in the quick menu, or F11. The window comes back to the size it had.
 /// </summary>
@@ -57,8 +58,9 @@ public sealed partial class MainWindow : IConsoleHost
     private void ReadPad(bool active)
     {
         if (_pad is null) return;
-        if (!active) { _pad.Stop(); return; }
-        _pad.Start(_inConsole ? 16 : 100);
+        if (active) _pad.Start(_inConsole ? 16 : 100);
+        else if (_inConsole) _pad.Start(33, homeOnly: true);
+        else _pad.Stop();
     }
 
     private void OnPadPressed(Pad pad)
@@ -212,6 +214,27 @@ public sealed partial class MainWindow : IConsoleHost
         Native.BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
         ReadPad(true);
     }
+
+    public void TakeFront()
+    {
+        if (!_inConsole) return;
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        AppWindow.Show(true);
+        Native.BringToFront(window);
+        if (Native.IsInFront(window)) ReadPad(true);
+        else App.Note("console: Home was pressed, but Windows kept the launcher from the front");
+    }
+
+    public bool PadHeld => _pad is { Running: true, AnyHeld: true };
+
+    public void PlayedNow(Game game)
+    {
+        game.LastPlayed = DateTime.Now;
+        _games = GameLibrary.Sort(_games);
+        _ = Task.Run(() => GameLibrary.SaveCache(_games));
+    }
+
+    public void ShowMessage(string title, string text) => ShowToast(title, text, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
 
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 

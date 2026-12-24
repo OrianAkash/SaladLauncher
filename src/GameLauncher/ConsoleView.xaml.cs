@@ -25,6 +25,14 @@ internal interface IConsoleHost
     void StartOver();
     /// <summary>The game closed: the launcher to the front, at once.</summary>
     void ComeHome();
+    /// <summary>The launcher to the front, over a game that stays open.</summary>
+    void TakeFront();
+    /// <summary>A button of the controller is down.</summary>
+    bool PadHeld { get; }
+    /// <summary>The game is being played, though it wasn't started here.</summary>
+    void PlayedNow(Game game);
+    /// <summary>Something that went wrong, over the screen for a moment.</summary>
+    void ShowMessage(string title, string text);
     /// <summary>The launcher's window.</summary>
     nint Window { get; }
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
@@ -74,6 +82,7 @@ public sealed partial class ConsoleView : UserControl
         BuildBar();
         BuildKeyboard();
         BuildMenu();
+        AddCloseAction();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
@@ -110,6 +119,7 @@ public sealed partial class ConsoleView : UserControl
         SetPointer(visible: true);
         Focus(FocusState.Programmatic);
         Wake();
+        FindOpenGame();
 
         // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
@@ -147,6 +157,8 @@ public sealed partial class ConsoleView : UserControl
         await Task.Delay(170);
         Visibility = Visibility.Collapsed;
         _start = _follow = null;
+        _running = null;
+        _closing = false;
         Curtain(false, 0);
         HideStart(instant: true);
     }
@@ -165,6 +177,7 @@ public sealed partial class ConsoleView : UserControl
             return;
         }
         if (_follow is { } game && (game.Leaving || (game.Back && !active))) return; // BackHome or FollowOver carries on
+        if (_resuming) return; // Resume sees to it
         if (active) Curtain(false, _follow is { Back: true } ? 420 : 240); // the game closed, or the user came here from it
         if (!active)
         {
@@ -215,6 +228,17 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>A controller press, or a key mapped to one. Overlays first, then the zone the highlight is in.</summary>
     internal void Handle(Pad pad, bool fromPad = true)
     {
+        // Steam can turn a controller into keys for apps that aren't games: the same press then comes twice, once from each.
+        var now = Environment.TickCount64;
+        if (_lastPress.Pad == pad && _lastPress.FromPad != fromPad && now - _lastPress.At < 80) return;
+        _lastPress = (pad, fromPad, now);
+        if (pad == Pad.Home)
+        {
+            _padInUse = true;
+            HomeButton();
+            return;
+        }
+        if (_resuming) return;
         if (fromPad) PadUsed();
         if (_start is not null)
         {
@@ -249,6 +273,8 @@ public sealed partial class ConsoleView : UserControl
             case Zone.Grid: GridInput(pad); break;
         }
     }
+
+    private (Pad Pad, bool FromPad, long At) _lastPress;
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {

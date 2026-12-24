@@ -34,8 +34,10 @@ public sealed partial class ConsoleView
     /// <summary>Starts a game: the button gives, a small chime, the music bows out under it, and the loading screen.</summary>
     private async void Play(Game game, UIElement? pressed = null)
     {
-        if (_start is not null) return; // one is starting
+        if (_start is not null || _resuming || _closing) return; // one is starting
         Pulse(pressed ?? PlayButton);
+        if (IsRunning(game)) { Resume(); return; }
+        if (_running is { } running) { AskToClose(running, then: game); return; }
         UiSound.Play(UiSound.Kind.Launch);
         Sleep(0.9);
         _shelfStale = true;
@@ -43,23 +45,33 @@ public sealed partial class ConsoleView
         if (await _host.PlayFromConsole(game) is not null) start.Stop(); // the message over the screen says why
     }
 
-    private GameStart ShowStart(Game game)
+    /// <summary>Follows this game, from Play or once it is there already (<see cref="GameStart.Attach"/>).</summary>
+    private GameStart MakeStart(Game game)
     {
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
         void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });
-        _follow?.Stop(replaced: true);
-        _follow = null;
-        Curtain(false, 0);
-        start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game),
+        return start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game),
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
             again: () => OnScreen(() => _host.AskAgain(game)),
-            behind: on => After(() => Curtain(on, on ? 0 : 240)),
+            behind: on => After(() =>
+            {
+                if (on) SetRunning(game); // also when it was gone, and only made a new window
+                if (!on && _resuming) return; // on its way there
+                Curtain(on, on ? 0 : 240);
+            }),
             home: () => After(BackHome),
             done: () => After(FollowOver));
-        _start = start;
+    }
+
+    private GameStart ShowStart(Game game)
+    {
+        _follow?.Stop(replaced: true);
+        _follow = null;
+        Curtain(false, 0);
+        var start = _start = MakeStart(game);
         _startGame = game;
         var ticket = ++_startTicket;
 
@@ -128,6 +140,7 @@ public sealed partial class ConsoleView
     {
         _follow = _start;
         _start = null;
+        if (_follow is { HasWindow: true }) SetRunning(_startGame);
         _host.StartOver();
         // Behind the game nobody sees it go.
         HideStart(instant: end == GameStart.End.Playing);
@@ -151,6 +164,7 @@ public sealed partial class ConsoleView
     /// <summary>The game closed: to the front, and the home screen comes up out of the black.</summary>
     private void BackHome()
     {
+        SetRunning(null);
         _host.ComeHome();
         if (_windowActive) WindowActive(true); // it was given the front before the game was really gone
         Curtain(false, 420);
@@ -160,6 +174,7 @@ public sealed partial class ConsoleView
     private void FollowOver()
     {
         _follow = null;
+        SetRunning(null);
         _host.StartOver();
         if (!_windowActive) WindowActive(false);
         Curtain(false, 240);
