@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace GameLauncher.Services;
 
 /// <summary>
-/// The main loop of Turbo's two helpers (the guard and the services helper), which have nothing on screen: a check
+/// The main loop of the helpers with nothing on screen (Turbo's guard and services helper, the notifications' guard): a check
 /// every couple of seconds, and a hidden window so Windows tells them when the user shuts down, restarts or signs
 /// out. A program without a window is simply ended then, with no chance to put anything back.
 /// </summary>

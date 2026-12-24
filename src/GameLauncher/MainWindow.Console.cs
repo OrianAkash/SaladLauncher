@@ -17,6 +17,7 @@ namespace GameLauncher;
 ///   call). Leaving puts the Turbo switch back to the user's own setting.
 /// - The controller is read only while the window is in front: every frame in console mode, ten times a second
 ///   on the desktop (only to notice Menu). A game in front has it to itself.
+/// - Windows' notifications are off from going in to going out, games included (Services/DoNotDisturb.cs).
 /// - Out: Desktop mode in the quick menu, or F11. The window comes back to the size it had.
 /// </summary>
 public sealed partial class MainWindow : IConsoleHost
@@ -40,6 +41,7 @@ public sealed partial class MainWindow : IConsoleHost
             ReadPad(active || _console is { Starting: true });
             _console?.WindowActive(active && _inConsole);
         };
+        AtStart(DoNotDisturb.Recover);
         if (Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument))
             Root.Loaded += (_, _) => EnterConsole();
     }
@@ -76,6 +78,7 @@ public sealed partial class MainWindow : IConsoleHost
         _inConsole = true;
         var started = System.Diagnostics.Stopwatch.StartNew();
         UiSound.Prepare();
+        DoNotDisturb.Begin();
 
         var made = -1L;
         if (_console is null)
@@ -121,6 +124,7 @@ public sealed partial class MainWindow : IConsoleHost
         _inConsole = false;
         _padStatusTimer?.Stop();
         ReadPad(_windowActive);
+        _ = DoNotDisturb.End();
         await _console.LeaveAsync();
         if (_inConsole) return; // went back in meanwhile
 
@@ -184,7 +188,11 @@ public sealed partial class MainWindow : IConsoleHost
         catch (Exception e) { App.Note($"could not ask again for {game.Id}: {e.Message}"); }
     }
 
-    public void StartOver() => ReadPad(_windowActive);
+    public void StartOver()
+    {
+        ReadPad(_windowActive);
+        DoNotDisturb.CheckSoon();
+    }
 
     public void ComeHome()
     {

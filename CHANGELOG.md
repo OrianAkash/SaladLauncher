@@ -10,6 +10,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 - Quitting a game takes you straight back to console mode, which fades up out of black. It used to take a few seconds, or minutes after a very short game, and the EA app or another store's launcher could be in front until then.
 
+- No Windows notifications while console mode is open, also while a game you started from it runs. They wait in the notification center, and your own setting comes back when you leave console mode or close the launcher, also after a crash, a restart or a power cut. Alarms still sound.
+
 ### Changed
 
 - In console mode, the dark and the colors at the bottom are much lighter for games whose pictures fill the screen, so you see more of the picture.
