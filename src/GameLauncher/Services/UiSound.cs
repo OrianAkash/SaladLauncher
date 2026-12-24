@@ -54,8 +54,12 @@ internal static unsafe partial class UiSound
         Volatile.Write(ref _sounds, sounds);
     }
 
+    /// <summary>Told of every sound, also with sounds off: some are felt in the controller too.</summary>
+    public static Action<Kind>? Felt { get; set; }
+
     public static void Play(Kind kind)
     {
+        Felt?.Invoke(kind);
         if (!On || Volatile.Read(ref _sounds) is not { } sounds) return;
         fixed (byte* p = sounds[(int)kind]) PlaySound(p, 0, Async | NoDefault | Memory);
     }

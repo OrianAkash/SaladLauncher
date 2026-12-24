@@ -11,78 +11,240 @@ namespace GameLauncher;
 /// The quick menu (the controller's Menu button, or the menu button in the top bar): a glass panel from the
 /// right with what you'd otherwise need the desktop for. Switches flip with A, or with left and right like a
 /// real switch; volume moves with left and right, and each step clicks at the new loudness, so you hear where
-/// it is. Sleep, restart and shut down ask first, with Cancel picked.
+/// it is. What is changed rarely is one page further in (Settings, Power), and B goes back. Sleep, restart and shut
+/// down ask first, with Cancel picked.
+/// Every line is a <see cref="MenuRow"/> that says what it shows and does itself; <see cref="BuildMenu"/> lists them.
 /// </summary>
 public sealed partial class ConsoleView
 {
-    private enum MenuItem { Turbo, Fps, Sounds, Music, Volume, StartWithWindows, Desktop, Sleep, Restart, ShutDown }
+    /// <summary>One line of the menu. What it is follows from what it is given: <see cref="On"/> makes it a switch,
+    /// <see cref="Level"/> a bar, <see cref="Opens"/> the way to another page, <see cref="Value"/> puts words at its end.</summary>
+    private sealed class MenuRow(string glyph, Func<string> text)
+    {
+        public MenuRow(string glyph, string text) : this(glyph, () => text) { }
 
-    private sealed record MenuRow(MenuItem Item, Grid Row, FontIcon Icon, TextBlock Label, FrameworkElement? Trailing);
+        public string Glyph { get; } = glyph;
+        public Func<string> Text { get; } = text;
+        /// <summary>A switch: whether it is on. <see cref="Act"/> flips it.</summary>
+        public Func<bool>? On { get; init; }
+        /// <summary>A bar: 0 to 1, or null when there is nothing to set.</summary>
+        public Func<float?>? Level { get; init; }
+        /// <summary>A few words at the end of the line.</summary>
+        public Func<string>? Value { get; init; }
+        /// <summary>A on it, or a click.</summary>
+        public Action? Act { get; init; }
+        /// <summary>Left (-1) and right (1) on it, for a bar or a list of things to pick from.</summary>
+        public Action<int>? Step { get; init; }
+        /// <summary>A click on the bar, 0 to 1.</summary>
+        public Action<float>? SetLevel { get; init; }
+        /// <summary>The page A opens.</summary>
+        public MenuPage? Opens { get; init; }
+        /// <summary>Left out while this is false (looked at whenever the page is shown, or RebuildMenu is called).</summary>
+        public Func<bool>? Shown { get; init; }
+        /// <summary>Greyed out: A only gives the thud.</summary>
+        public Func<bool>? Blocked { get; init; }
+        /// <summary>A hairline above it: another kind of thing starts here.</summary>
+        public bool Rule { get; init; }
+        /// <summary>Its own content instead of the icon and the words, for a line that shows more (what is playing). It gets
+        /// told whether the highlight is on it, to pick its ink, every time the menu is refreshed.</summary>
+        public Func<(FrameworkElement Content, Action<bool> Refresh)>? Custom { get; init; }
+        public double Height { get; init; } = 62;
 
-    private readonly List<MenuRow> _menuRows = [];
+        // On screen, while its page is
+        public Grid? Row;
+        public FontIcon? Icon;
+        public TextBlock? Label;
+        public FrameworkElement? Trailing;
+        public Action<bool>? Refresh;
+    }
+
+    /// <summary>A page of the menu. The first one has the time and the date over it instead of a title.</summary>
+    private sealed class MenuPage(string? title)
+    {
+        public string? Title { get; } = title;
+        public List<MenuRow> Rows { get; } = [];
+        public void Add(params MenuRow[] rows) => Rows.AddRange(rows);
+        /// <summary>Before its rows are shown: look up what they need.</summary>
+        public Action? Opening { get; set; }
+        public int Index;
+    }
+
+    private readonly MenuPage _mainMenu = new(null), _settingsMenu = new("Settings"), _powerMenu = new("Power");
+    private readonly List<MenuPage> _menuPath = []; // the pages open now, the last one on screen
+    private readonly List<MenuRow> _menuRows = [];  // the lines on screen
     private int _menuIndex;
     private bool _menuOpen;
     private float _volume;
     private bool _volumeKnown;
+    private bool _startsWithWindows;
 
     private void BuildMenu()
     {
-        (MenuItem Item, string Glyph, string Text)[] rows =
-        [
-            (MenuItem.Turbo, "", "Turbo"),
-            (MenuItem.Fps, "", "FPS counter"),
-            (MenuItem.Sounds, "", "Sounds"),
-            (MenuItem.Music, "\uE7F6", "Music"),
-            (MenuItem.Volume, "", "Volume"),
-            (MenuItem.StartWithWindows, "", "Start with Windows"),
-            (MenuItem.Desktop, "", "Desktop mode"),
-            (MenuItem.Sleep, "", "Sleep"),
-            (MenuItem.Restart, "", "Restart"),
-            (MenuItem.ShutDown, "", "Shut down"),
-        ];
-        foreach (var (item, glyph, text) in rows)
+        _mainMenu.Opening = () =>
         {
-            if (item == MenuItem.Desktop)
+            var volume = PcControls.Volume();
+            (_volumeKnown, _volume) = volume is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0);
+        };
+        _mainMenu.Add(
+            new MenuRow("\uE767", "Volume")
+            {
+                Level = () => _volumeKnown ? _volume : null,
+                Step = way => StepVolume(way * 0.02f),
+                SetLevel = level => SetVolume((float)Math.Round(level * 50) / 50),
+            },
+            new MenuRow("\uE7FC", "Turbo")
+            {
+                On = () => _host.ConsoleTurbo,
+                Act = () => { _host.ConsoleTurbo = !_host.ConsoleTurbo; RefreshStatus(); },
+            },
+            new MenuRow("\uEC4A", "FPS counter")
+            {
+                On = () => FrameRate.Settings.On,
+                Act = () => { FrameRate.Settings.On = !FrameRate.Settings.On; FrameRate.SaveSettings(); },
+                // It needs a one time permission set up from the desktop (it may need a sign out).
+                Blocked = () => !FrameRate.Settings.On && !FrameRate.HasAccess(),
+            },
+            new MenuRow("\uE713", "Settings") { Opens = _settingsMenu, Rule = true },
+            new MenuRow("\uE73F", "Desktop mode")
+            {
+                Act = () =>
+                {
+                    UiSound.Play(UiSound.Kind.Back);
+                    CloseMenu(instant: true);
+                    _host.LeaveConsole();
+                },
+            },
+            new MenuRow("\uE7E8", "Power") { Opens = _powerMenu });
+
+        _settingsMenu.Opening = () => _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
+        _settingsMenu.Add(
+            new MenuRow("\uE8D6", "Sounds")
+            {
+                On = () => UiSound.On,
+                Act = () => Keep(s => s.Sounds = UiSound.On = !UiSound.On),
+            },
+            new MenuRow("\uE7F6", "Music")
+            {
+                On = () => PcControls.Settings.Music,
+                Act = () =>
+                {
+                    Keep(s => s.Music = !s.Music);
+                    if (PcControls.Settings.Music) PickMusicSoon(50);
+                    else StopMusic(0.4);
+                },
+            },
+            new MenuRow("\uE877", "Vibration")
+            {
+                On = () => PcControls.Settings.Vibration,
+                Act = () => Keep(s => s.Vibration = !s.Vibration),
+            },
+            new MenuRow("\uE7F4", "Start with Windows")
+            {
+                On = () => _startsWithWindows,
+                Act = () =>
+                {
+                    PcControls.AtSignIn = _startsWithWindows ? PcControls.SignIn.Nothing : PcControls.SignIn.Console;
+                    _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
+                },
+            });
+
+        _powerMenu.Add(
+            new MenuRow("\uE708", "Sleep") { Act = () => AskPower(PcControls.Power.Sleep) },
+            new MenuRow("\uE72C", "Restart") { Act = () => AskPower(PcControls.Power.Restart) },
+            new MenuRow("\uE7E8", "Shut down") { Act = () => AskPower(PcControls.Power.ShutDown) });
+    }
+
+    /// <summary>Changes one of console mode's own settings, and saves them.</summary>
+    private static void Keep(Action<ConsoleSettings> change)
+    {
+        change(PcControls.Settings);
+        PcControls.SaveSettings();
+    }
+
+    // ---------- Pages ----------
+
+    /// <summary>Puts a page on screen, the highlight where it was on it.</summary>
+    private void ShowMenuPage(MenuPage page)
+    {
+        page.Opening?.Invoke();
+        MenuTitle.Text = page.Title ?? "";
+        MenuTitle.Visibility = page.Title is null ? Visibility.Collapsed : Visibility.Visible;
+        MenuTime.Visibility = page.Title is null ? Visibility.Visible : Visibility.Collapsed;
+        MenuRows.Children.Clear();
+        _menuRows.Clear();
+        foreach (var row in page.Rows)
+        {
+            if (row.Shown is { } shown && !shown()) continue;
+            if (row.Rule && _menuRows.Count > 0)
                 MenuRows.Children.Add(new Border { Height = 1, Margin = new Thickness(22, 10, 22, 10), Background = Glass });
-            var row = new Grid { Height = 66, CornerRadius = new CornerRadius(20), Padding = new Thickness(22, 0, 22, 0), ColumnSpacing = 18 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var icon = new FontIcon { Glyph = glyph, FontSize = 22, IsTextScaleFactorEnabled = false };
-            var label = new TextBlock
+            MakeRow(row, _menuRows.Count);
+            MenuRows.Children.Add(row.Row);
+            _menuRows.Add(row);
+        }
+        _menuIndex = Math.Clamp(page.Index, 0, Math.Max(0, _menuRows.Count - 1));
+        RefreshMenu();
+        MenuScroll.ChangeView(null, 0, null, disableAnimation: true);
+        if (_menuIndex > 0) DispatcherQueue.TryEnqueue(BringRowIntoView);
+    }
+
+    /// <summary>A line came or went while the menu is open: the highlight stays on the line it was on.</summary>
+    private void RebuildMenu()
+    {
+        if (!_menuOpen || _menuPath.Count == 0) return;
+        var page = _menuPath[^1];
+        var on = _menuIndex < _menuRows.Count ? _menuRows[_menuIndex] : null;
+        var rows = page.Rows.Where(r => r.Shown is not { } shown || shown()).ToList();
+        page.Index = on is not null && rows.IndexOf(on) is >= 0 and var at ? at : Math.Min(_menuIndex, Math.Max(0, rows.Count - 1));
+        ShowMenuPage(page);
+    }
+
+    private void MakeRow(MenuRow row, int index)
+    {
+        var line = new Grid { Height = row.Height, CornerRadius = new CornerRadius(20), Padding = new Thickness(22, 0, 22, 0), ColumnSpacing = 18, Background = Clear };
+        (row.Row, row.Icon, row.Label, row.Trailing, row.Refresh) = (line, null, null, null, null);
+        if (row.Custom is { } custom)
+        {
+            (var content, row.Refresh) = custom();
+            line.Children.Add(content);
+        }
+        else
+        {
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Icon = new FontIcon { Glyph = row.Glyph, FontSize = 22, IsTextScaleFactorEnabled = false };
+            row.Label = new TextBlock
             {
-                Text = text, FontSize = 23, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
+                FontSize = 23, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false, TextTrimming = TextTrimming.Clip,
             };
-            Grid.SetColumn(label, 1);
-            row.Children.Add(icon);
-            row.Children.Add(label);
-            FrameworkElement? trailing = item switch
-            {
-                MenuItem.Turbo or MenuItem.Fps or MenuItem.Sounds or MenuItem.Music or MenuItem.StartWithWindows => MiniSwitch(),
-                MenuItem.Volume => VolumeBar(),
-                _ => null,
-            };
-            if (trailing is not null)
+            Grid.SetColumn(row.Label, 1);
+            line.Children.Add(row.Icon);
+            line.Children.Add(row.Label);
+            row.Trailing = row.On is not null ? MiniSwitch()
+                : row.Level is not null ? LevelBar()
+                : row.Opens is not null ? new FontIcon { Glyph = "\uE76C", FontSize = 16, IsTextScaleFactorEnabled = false }
+                : row.Value is not null ? new TextBlock
+                {
+                    FontSize = 20, MaxWidth = 280, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextAlignment = TextAlignment.Right,
+                    IsTextScaleFactorEnabled = false,
+                }
+                : null;
+            if (row.Trailing is { } trailing)
             {
                 trailing.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(trailing, 2);
-                row.Children.Add(trailing);
+                line.Children.Add(trailing);
             }
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, text);
-            var index = _menuRows.Count;
-            row.Background = Clear;
-            row.Tapped += (_, e) =>
-            {
-                e.Handled = true;
-                _menuIndex = index;
-                RefreshMenu();
-                if (item == MenuItem.Volume) SetVolumeFromPointer(e);
-                else ActivateMenu();
-                Focus(FocusState.Programmatic);
-            };
-            MenuRows.Children.Add(row);
-            _menuRows.Add(new MenuRow(item, row, icon, label, trailing));
         }
+        line.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            _menuIndex = index;
+            RefreshMenu();
+            if (row.Level is not null) SetLevelFromPointer(row, e);
+            else ActivateMenu();
+            Focus(FocusState.Programmatic);
+        };
     }
 
     /// <summary>The same switch as the top bar's Turbo mark: a capsule with a ball, green when on.</summary>
@@ -96,7 +258,7 @@ public sealed partial class ConsoleView
         return s;
     }
 
-    private static StackPanel VolumeBar()
+    private static StackPanel LevelBar()
     {
         var track = new Grid { Width = 170, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center };
         track.Children.Add(new Border());                                                         // the track
@@ -113,47 +275,48 @@ public sealed partial class ConsoleView
         return bar;
     }
 
-    private bool MenuSwitchOn(MenuItem item) => item switch
-    {
-        MenuItem.Turbo => _host.ConsoleTurbo,
-        MenuItem.Fps => FrameRate.Settings.On,
-        MenuItem.Sounds => UiSound.On,
-        MenuItem.Music => PcControls.Settings.Music,
-        MenuItem.StartWithWindows => PcControls.AtSignIn == PcControls.SignIn.Console,
-        _ => false,
-    };
-
-    private bool _startsWithWindows;
+    private static readonly SolidColorBrush TrackOnWhite = new(Windows.UI.Color.FromArgb(0x29, 0, 0, 0)), KnobOnWhite = new(Windows.UI.Color.FromArgb(0x8C, 0, 0, 0));
 
     private void RefreshMenu()
     {
         for (var i = 0; i < _menuRows.Count; i++)
         {
-            var (item, row, icon, label, trailing) = _menuRows[i];
+            var row = _menuRows[i];
             var focused = i == _menuIndex;
-            row.Background = focused ? White : Clear;
+            row.Row!.Background = focused ? White : Clear;
+            row.Row.Opacity = row.Blocked is { } blocked && blocked() ? 0.45 : 1;
+            row.Refresh?.Invoke(focused);
             var ink = focused ? Ink : White;
-            icon.Foreground = label.Foreground = ink;
-            // The FPS counter needs a one time permission set up from the desktop (it may need a sign out).
-            var blocked = item == MenuItem.Fps && !FrameRate.Settings.On && !FrameRate.HasAccess();
-            row.Opacity = blocked ? 0.45 : 1;
-
-            if (trailing is Grid { Children: [Border track, Border knob] })
+            var text = row.Text();
+            var says = text;
+            if (row.Icon is not null) row.Icon.Foreground = ink;
+            if (row.Label is not null) (row.Label.Foreground, row.Label.Text) = (ink, text);
+            switch (row.Trailing)
             {
-                var on = item == MenuItem.StartWithWindows ? _startsWithWindows : MenuSwitchOn(item);
-                track.Background = on ? TurboGreen : focused ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x29, 0, 0, 0)) : Glass;
-                knob.Background = on ? KnobOn : focused ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x8C, 0, 0, 0)) : KnobOff;
-                knob.Margin = new Thickness(on ? 27 : 3, 0, 0, 0);
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{label.Text} {(on ? "on" : "off")}");
+                case Grid { Children: [Border track, Border knob] }:
+                    var on = row.On!();
+                    track.Background = on ? TurboGreen : focused ? TrackOnWhite : Glass;
+                    knob.Background = on ? KnobOn : focused ? KnobOnWhite : KnobOff;
+                    knob.Margin = new Thickness(on ? 27 : 3, 0, 0, 0);
+                    says = $"{text} {(on ? "on" : "off")}";
+                    break;
+                case StackPanel { Children: [Grid { Children: [Border back, Border level] }, TextBlock number] }:
+                    var at = row.Level!();
+                    back.Background = focused ? TrackOnWhite : Glass;
+                    level.Background = ink;
+                    level.Width = Math.Round(170 * (at ?? 0));
+                    number.Text = at is { } l ? $"{Math.Round(l * 100)}" : "";
+                    number.Foreground = ink;
+                    says = $"{text} {number.Text}";
+                    break;
+                case TextBlock value:
+                    value.Text = row.Value!();
+                    value.Foreground = ink;
+                    says = $"{text} {value.Text}";
+                    break;
+                case FontIcon more: more.Foreground = ink; break;
             }
-            else if (trailing is StackPanel { Children: [Grid { Children: [Border back, Border level] }, TextBlock number] })
-            {
-                back.Background = focused ? new SolidColorBrush(Windows.UI.Color.FromArgb(0x29, 0, 0, 0)) : Glass;
-                level.Background = focused ? Ink : White;
-                level.Width = _volumeKnown ? Math.Round(170 * _volume) : 0;
-                number.Text = _volumeKnown ? $"{Math.Round(_volume * 100)}" : "";
-                number.Foreground = ink;
-            }
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row.Row, says);
         }
     }
 
@@ -162,12 +325,11 @@ public sealed partial class ConsoleView
         if (_menuOpen) return;
         _menuOpen = true;
         CloseAsk();
-        var volume = PcControls.Volume();
-        (_volumeKnown, _volume) = volume is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0);
-        _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
-        _menuIndex = 0;
-        RefreshMenu();
+        foreach (var page in new[] { _mainMenu, _settingsMenu, _powerMenu }) page.Index = 0;
+        _menuPath.Clear();
+        _menuPath.Add(_mainMenu);
         Tick();
+        ShowMenuPage(_mainMenu);
         MenuLayer.Visibility = Visibility.Visible;
         Slide(MenuPanel, from: new Vector3(80, 0, 0), show: true);
         FadeElement(MenuDim, show: true);
@@ -186,6 +348,15 @@ public sealed partial class ConsoleView
         if (!_menuOpen) MenuLayer.Visibility = Visibility.Collapsed;
     }
 
+    private void OpenMenuPage(MenuPage page)
+    {
+        _menuPath[^1].Index = _menuIndex;
+        page.Index = 0;
+        _menuPath.Add(page);
+        ShowMenuPage(page);
+        UiSound.Play(UiSound.Kind.Accept);
+    }
+
     private void MenuDim_Tapped(object sender, TappedRoutedEventArgs e) => CloseMenu();
 
     private void FadeElement(UIElement element, bool show)
@@ -198,9 +369,20 @@ public sealed partial class ConsoleView
         element.StartAnimation(fade);
     }
 
+    private void BringRowIntoView()
+    {
+        if (_menuIndex >= _menuRows.Count || _menuRows[_menuIndex].Row is not { } row || MenuScroll.ScrollableHeight <= 0) return;
+        var top = row.TransformToVisual(MenuRows).TransformPoint(default).Y;
+        var (from, room) = (MenuScroll.VerticalOffset, MenuScroll.ViewportHeight);
+        if (top < from) MenuScroll.ChangeView(null, _menuIndex == 0 ? 0 : top, null, disableAnimation: true);
+        else if (top + row.ActualHeight > from + room) MenuScroll.ChangeView(null, top + row.ActualHeight - room, null, disableAnimation: true);
+    }
+
+    // ---------- Input ----------
+
     private void MenuInput(Pad pad)
     {
-        var item = _menuRows[_menuIndex].Item;
+        var row = _menuRows[_menuIndex];
         switch (pad)
         {
             case Pad.Up or Pad.Down:
@@ -208,18 +390,23 @@ public sealed partial class ConsoleView
                 if (next < 0 || next >= _menuRows.Count) { UiSound.Play(UiSound.Kind.Bump); return; }
                 _menuIndex = next;
                 RefreshMenu();
+                BringRowIntoView();
                 UiSound.Play(UiSound.Kind.Move);
                 break;
-            case Pad.Left or Pad.Right when item == MenuItem.Volume:
-                StepVolume(pad == Pad.Right ? 0.02f : -0.02f);
+            case Pad.Left or Pad.Right when row.Step is { } step:
+                step(pad == Pad.Right ? 1 : -1);
                 break;
-            case Pad.Left or Pad.Right when _menuRows[_menuIndex].Trailing is Grid:
+            case Pad.Left or Pad.Right when row.On is { } on:
                 // Like a real switch: right is on, left is off.
-                var on = item == MenuItem.StartWithWindows ? _startsWithWindows : MenuSwitchOn(item);
-                if (on != (pad == Pad.Right)) ActivateMenu();
+                if (on() != (pad == Pad.Right)) ActivateMenu();
                 else UiSound.Play(UiSound.Kind.Bump);
                 break;
             case Pad.A: ActivateMenu(); break;
+            case Pad.B when _menuPath.Count > 1:
+                _menuPath.RemoveAt(_menuPath.Count - 1);
+                ShowMenuPage(_menuPath[^1]);
+                UiSound.Play(UiSound.Kind.Back);
+                break;
             case Pad.B or Pad.Menu: CloseMenu(); break;
             case Pad.Left or Pad.Right: UiSound.Play(UiSound.Kind.Bump); break;
         }
@@ -227,45 +414,13 @@ public sealed partial class ConsoleView
 
     private void ActivateMenu()
     {
-        var item = _menuRows[_menuIndex].Item;
-        switch (item)
-        {
-            case MenuItem.Turbo:
-                _host.ConsoleTurbo = !_host.ConsoleTurbo;
-                RefreshStatus();
-                break;
-            case MenuItem.Fps:
-                if (!FrameRate.Settings.On && !FrameRate.HasAccess()) { UiSound.Play(UiSound.Kind.Bump); return; }
-                FrameRate.Settings.On = !FrameRate.Settings.On;
-                FrameRate.SaveSettings();
-                break;
-            case MenuItem.Sounds:
-                UiSound.On = !UiSound.On;
-                PcControls.Settings.Sounds = UiSound.On;
-                PcControls.SaveSettings();
-                break;
-            case MenuItem.Music:
-                PcControls.Settings.Music = !PcControls.Settings.Music;
-                PcControls.SaveSettings();
-                if (PcControls.Settings.Music) PickMusicSoon(50);
-                else StopMusic(0.4);
-                break;
-            case MenuItem.StartWithWindows:
-                PcControls.AtSignIn = _startsWithWindows ? PcControls.SignIn.Nothing : PcControls.SignIn.Console;
-                _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
-                break;
-            case MenuItem.Volume:
-                return; // left and right
-            case MenuItem.Desktop:
-                UiSound.Play(UiSound.Kind.Back);
-                CloseMenu(instant: true);
-                _host.LeaveConsole();
-                return;
-            case MenuItem.Sleep: OpenAsk(PcControls.Power.Sleep); return;
-            case MenuItem.Restart: OpenAsk(PcControls.Power.Restart); return;
-            case MenuItem.ShutDown: OpenAsk(PcControls.Power.ShutDown); return;
-        }
-        Pulse(_menuRows[_menuIndex].Trailing ?? _menuRows[_menuIndex].Row);
+        var row = _menuRows[_menuIndex];
+        if (row.Blocked is { } blocked && blocked()) { UiSound.Play(UiSound.Kind.Bump); return; }
+        if (row.Opens is { } page) { OpenMenuPage(page); return; }
+        if (row.Act is not { } act) return; // left and right
+        act();
+        if (row.On is null || !_menuOpen) return; // what it did shows elsewhere
+        Pulse(row.Trailing ?? row.Row!);
         UiSound.Play(UiSound.Kind.Toggle);
         RefreshMenu();
     }
@@ -273,41 +428,54 @@ public sealed partial class ConsoleView
     private void StepVolume(float step)
     {
         if (!_volumeKnown) { UiSound.Play(UiSound.Kind.Bump); return; }
-        var next = (float)Math.Round(Math.Clamp(_volume + step, 0, 1) * 50) / 50;
-        if (next == _volume) { UiSound.Play(UiSound.Kind.Bump); return; }
+        SetVolume((float)Math.Round(Math.Clamp(_volume + step, 0, 1) * 50) / 50);
+    }
+
+    private void SetVolume(float next)
+    {
+        if (!_volumeKnown || next == _volume) { UiSound.Play(UiSound.Kind.Bump); return; }
         _volume = next;
         PcControls.SetVolume(next);
         RefreshMenu();
         UiSound.Play(UiSound.Kind.Move); // at the new loudness
     }
 
-    private void SetVolumeFromPointer(TappedRoutedEventArgs e)
+    private static void SetLevelFromPointer(MenuRow row, TappedRoutedEventArgs e)
     {
-        if (!_volumeKnown || _menuRows[_menuIndex].Trailing is not StackPanel { Children: [Grid track, ..] }) return;
+        if (row.Trailing is not StackPanel { Children: [Grid track, ..] }) return;
         var x = e.GetPosition(track).X;
         if (x < -10 || x > track.ActualWidth + 10) return;
-        _volume = (float)Math.Round(Math.Clamp(x / track.ActualWidth, 0, 1) * 50) / 50;
-        PcControls.SetVolume(_volume);
-        RefreshMenu();
-        UiSound.Play(UiSound.Kind.Move);
+        row.SetLevel?.Invoke((float)Math.Clamp(x / track.ActualWidth, 0, 1));
     }
 
-    // ---------- Asked first: sleep, restart, shut down ----------
+    // ---------- Asked first ----------
 
     private bool _askOpen;
     private int _askIndex;
-    private PcControls.Power _asking;
+    private Action? _askYes;
     private readonly List<Border> _askButtons = [];
 
-    private void OpenAsk(PcControls.Power action)
+    private void AskPower(PcControls.Power action)
     {
-        _asking = action;
-        (AskTitle.Text, AskBody.Text, var go) = action switch
+        var (title, body, go) = action switch
         {
             PcControls.Power.Sleep => ("Put the PC to sleep", "Your games and apps stay open", "Sleep"),
             PcControls.Power.Restart => ("Restart the PC", "Apps still open will close, so save anything you are working on first", "Restart"),
             _ => ("Shut down the PC", "Apps still open will close, so save anything you are working on first", "Shut down"),
         };
+        Ask(title, body, go, async () =>
+        {
+            CloseMenu();
+            await Task.Delay(250); // let the sound and the menu finish
+            PcControls.Do(action);
+        });
+    }
+
+    /// <summary>A question over everything, with Cancel picked: a stray press never does it.</summary>
+    /// <param name="yes">What happens when <paramref name="go"/> is pressed.</param>
+    private void Ask(string title, string body, string go, Action yes)
+    {
+        (AskTitle.Text, AskBody.Text, _askYes) = (title, body, yes);
         AskButtons.Children.Clear();
         _askButtons.Clear();
         foreach (var (text, index) in new[] { (go, 0), ("Cancel", 1) })
@@ -326,7 +494,7 @@ public sealed partial class ConsoleView
             AskButtons.Children.Add(button);
             _askButtons.Add(button);
         }
-        _askIndex = 1; // Cancel: a stray press never turns the PC off
+        _askIndex = 1;
         _askOpen = true;
         RefreshAsk();
         AskLayer.Visibility = Visibility.Visible;
@@ -346,7 +514,6 @@ public sealed partial class ConsoleView
 
     private void CloseAsk()
     {
-        if (!_askOpen) { AskLayer.Visibility = Visibility.Collapsed; return; }
         _askOpen = false;
         AskLayer.Visibility = Visibility.Collapsed;
     }
@@ -367,15 +534,13 @@ public sealed partial class ConsoleView
         }
     }
 
-    private async void AnswerAsk()
+    private void AnswerAsk()
     {
         Pulse(_askButtons[_askIndex]);
         var go = _askIndex == 0;
         CloseAsk();
         if (!go) { UiSound.Play(UiSound.Kind.Back); return; }
         UiSound.Play(UiSound.Kind.Accept);
-        CloseMenu();
-        await Task.Delay(250); // let the sound and the menu finish
-        PcControls.Do(_asking);
+        _askYes?.Invoke();
     }
 }

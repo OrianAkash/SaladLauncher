@@ -191,6 +191,7 @@ public sealed partial class ConsoleView
                 break;
             case Pad.Down:
                 _zone = Zone.Play;
+                _playIndex = 0;
                 RefreshFocus();
                 UiSound.Play(UiSound.Kind.Move);
                 break;
@@ -207,8 +208,15 @@ public sealed partial class ConsoleView
                 RefreshFocus();
                 UiSound.Play(pad == Pad.B ? UiSound.Kind.Back : UiSound.Kind.Move);
                 break;
-            case Pad.A: ActivateShelf(); break;
-            case Pad.Left or Pad.Right: StepShelf(pad == Pad.Left ? -1 : 1); break; // the row still answers from here
+            case Pad.A: ActivatePlayRow(); break;
+            case Pad.Left or Pad.Right when ShownInfoActions is { Count: > 0 } more:
+                var next = _playIndex + (pad == Pad.Left ? -1 : 1);
+                if (next < 0 || next > more.Count) { UiSound.Play(UiSound.Kind.Bump); return; }
+                _playIndex = next;
+                RefreshPlayRow();
+                UiSound.Play(UiSound.Kind.Move);
+                break;
+            case Pad.Left or Pad.Right: StepShelf(pad == Pad.Left ? -1 : 1); break; // only Play: the row answers from here
             case Pad.Down: UiSound.Play(UiSound.Kind.Bump); break;
         }
     }
@@ -296,6 +304,7 @@ public sealed partial class ConsoleView
             PlayGlyph.Glyph = "";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, game.PlayLabel);
         }
+        RefreshInfoActions();
         ShowArt(game, immediate);
         ShowWash(game);
         if (!_library) PickMusicSoon();

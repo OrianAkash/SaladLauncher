@@ -128,7 +128,9 @@
                             <TextBlock x:Name="InfoSource" FontSize="17" FontWeight="SemiBold" CharacterSpacing="100" Foreground="White"
                                        Opacity="0.66" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
                         </StackPanel>
-                        <Grid Margin="0,34,0,0" HorizontalAlignment="Left">
+                        <!-- Play, and the buttons after it (added in code: ConsoleView.Pad.cs, AddInfoAction) -->
+                        <StackPanel x:Name="InfoActions" Orientation="Horizontal" Spacing="16" Margin="0,34,0,0" HorizontalAlignment="Left">
+                        <Grid>
                             <!-- Play: the game's own color, like the desktop's Play. The white ring shows when the
                                  controller is on it (Down from the row). -->
                             <Border x:Name="PlayRing" Margin="-7" CornerRadius="39" BorderThickness="3" BorderBrush="White" Opacity="0" IsHitTestVisible="False" />
@@ -153,6 +155,7 @@
                                 </StackPanel>
                             </Button>
                         </Grid>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
 
@@ -239,6 +242,10 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- ================= Pages over the page ================= -->
+                <!-- A game's own page and the like, made in code the first time they open (Overlay, ConsoleView.Pad.cs) -->
+                <Grid x:Name="PageLayer" />
+
                 <!-- ================= On screen keyboard (search) ================= -->
                 <Border x:Name="Keyboard" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,40" Padding="26"
                         CornerRadius="34" BorderThickness="1" BorderBrush="#24FFFFFF" Visibility="Collapsed">
@@ -261,12 +268,17 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <StackPanel Margin="22,0,22,22" Spacing="2">
+                            <StackPanel x:Name="MenuTime" Margin="22,0,22,22" Spacing="2">
                                 <TextBlock x:Name="MenuClock" FontSize="56" FontWeight="SemiBold" Foreground="White" Typography.NumeralAlignment="Tabular"
                                            IsTextScaleFactorEnabled="False" />
                                 <TextBlock x:Name="MenuDate" FontSize="21" Foreground="White" Opacity="0.7" IsTextScaleFactorEnabled="False" />
                             </StackPanel>
-                            <StackPanel x:Name="MenuRows" Grid.Row="1" Spacing="4" />
+                            <!-- A page further in: its name instead -->
+                            <TextBlock x:Name="MenuTitle" Margin="22,8,22,24" FontSize="40" FontWeight="SemiBold" FontStretch="SemiCondensed" Foreground="White"
+                                       Visibility="Collapsed" IsTextScaleFactorEnabled="False" />
+                            <ScrollViewer x:Name="MenuScroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden" VerticalScrollMode="Enabled" IsTabStop="False">
+                                <StackPanel x:Name="MenuRows" Spacing="4" />
+                            </ScrollViewer>
                         </Grid>
                     </Border>
                 </Grid>
@@ -289,6 +301,9 @@
                 </Grid>
             </Grid>
         </Viewbox>
+
+        <!-- Over the screen while nobody touches the controller -->
+        <Grid x:Name="IdleLayer" Visibility="Collapsed" />
 
         <!-- ================= Starting a game ================= -->
         <!-- Over all of it from Play until the game is on screen: its picture, its logo and a small ring, then black
@@ -323,5 +338,7 @@
         </Grid>
         <!-- Behind a running game: the home screen fades up out of it when the game closes (ConsoleView.Starting.cs) -->
         <Rectangle x:Name="BackBlack" Fill="Black" IsHitTestVisible="False" />
+        <!-- The opening, as console mode comes on -->
+        <Grid x:Name="IntroLayer" Visibility="Collapsed" />
     </Grid>
 </UserControl>

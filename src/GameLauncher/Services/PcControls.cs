@@ -189,6 +189,9 @@ public sealed class ConsoleSettings
 
     /// <summary>Console mode's music: the focused game's own, else the launcher's theme.</summary>
     public bool Music { get; set; } = true;
+
+    /// <summary>The controller vibrates lightly when a game starts and at the end of a row.</summary>
+    public bool Vibration { get; set; } = true;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

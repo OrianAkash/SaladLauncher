@@ -85,7 +85,7 @@ public sealed partial class ConsoleView
         if (empty)
         {
             LibraryEmptyTitle.Text = _searching ? $"Nothing matches “{_query.Trim()}”" : "No games here";
-            LibraryEmptyBody.Text = _searching ? "Press B to clear the search" : "Rescan from desktop mode to find new games";
+            LibraryEmptyBody.Text = _searching ? $"Press {NameOf(Pad.B)} to clear the search" : "Rescan from desktop mode to find new games";
         }
     }
 
@@ -331,13 +331,26 @@ public sealed partial class ConsoleView
                 };
                 if (face is FrameworkElement f) { f.HorizontalAlignment = HorizontalAlignment.Center; f.VerticalAlignment = VerticalAlignment.Center; }
                 if (face is TextBlock tb) tb.TextLineBounds = TextLineBounds.Tight;
+                // The three keys a button presses from anywhere on the keyboard show which one, like on a console.
+                Pad? button = value switch { "\b" => Pad.X, " " => Pad.Y, "done" => Pad.Menu, _ => null };
+                var (r, c) = (_keys.Count, keys.Count);
+                if (button is { } pad)
+                {
+                    var both = new Grid();
+                    both.Children.Add(face);
+                    var mark = PadFace(pad, () => IsKeyFocused(r, c) ? Ink : White);
+                    mark.HorizontalAlignment = HorizontalAlignment.Right;
+                    mark.Margin = new Thickness(0, 0, 18, 0);
+                    mark.Opacity = 0.7;
+                    both.Children.Add(mark);
+                    face = both;
+                }
                 var key = new Border
                 {
                     Width = value switch { "\b" => 154, " " => 520, "done" => 278, _ => 72 },
                     Height = 64, CornerRadius = new CornerRadius(16), Child = face,
                 };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(key, value switch { "\b" => "Delete", " " => "Space", "done" => "Done", _ => value });
-                var (r, c) = (_keys.Count, keys.Count);
                 Clickable(key, () => { _keyRow = r; _keyCol = c; RefreshKeys(); PressKey(); });
                 panel.Children.Add(key);
                 keys.Add((key, value));
@@ -354,15 +367,19 @@ public sealed partial class ConsoleView
             for (var c = 0; c < _keys[r].Count; c++)
             {
                 var (key, _) = _keys[r][c];
-                var focused = _keysOpen && r == _keyRow && c == _keyCol;
+                var focused = IsKeyFocused(r, c);
                 key.Background = focused ? White : Glass;
-                switch (key.Child)
+                switch (key.Child is Grid { Children: [var inside, ..] } ? inside : key.Child)
                 {
                     case TextBlock t: t.Foreground = focused ? Ink : White; break;
                     case FontIcon i: i.Foreground = focused ? Ink : White; break;
                 }
             }
+        foreach (var (face, pad, ink) in _faces)
+            if (face.Parent is Grid) face.Content = Face(pad, ink());
     }
+
+    private bool IsKeyFocused(int row, int col) => _keysOpen && row == _keyRow && col == _keyCol;
 
     private void OpenKeys()
     {

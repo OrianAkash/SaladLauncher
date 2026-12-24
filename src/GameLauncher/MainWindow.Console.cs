@@ -34,7 +34,15 @@ public sealed partial class MainWindow : IConsoleHost
         _pad = new Gamepad(DispatcherQueue);
         _pad.Pressed += OnPadPressed;
         _pad.ConnectionChanged += () => RefreshPadStatus();
+        _pad.KindChanged += () => { _console?.PadIs(_pad.Kind); RefreshPadStatus(); };
         UiSound.On = PcControls.Settings.Sounds;
+        UiSound.Felt = kind =>
+        {
+            // Only for somebody holding the controller, not for the keyboard or the mouse.
+            if (!_inConsole || !PcControls.Settings.Vibration || _console is not { PadInUse: true }) return;
+            if (kind == UiSound.Kind.Bump) _pad.Vibrate(Buzz.Bump);
+            else if (kind == UiSound.Kind.Launch) _pad.Vibrate(Buzz.Launch);
+        };
         Activated += (_, e) =>
         {
             var active = e.WindowActivationState != WindowActivationState.Deactivated;
@@ -99,6 +107,7 @@ public sealed partial class MainWindow : IConsoleHost
         SetTurboSwitch(true); // not saved: the user's own setting comes back on the way out
 
         _pad?.Swallow(); // the Menu press that opened it isn't also a press inside
+        if (_pad is not null) _console.PadIs(_pad.Kind);
         _console.Enter();
         RefreshPadStatus();
         ReadPad(_windowActive);

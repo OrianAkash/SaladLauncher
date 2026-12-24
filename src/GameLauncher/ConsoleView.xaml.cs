@@ -42,12 +42,12 @@ internal interface IConsoleHost
 ///   last played and Play (in its own color) sit at the bottom left.
 /// - Library: every game as covers, one launcher at a time or all, and search with an on screen keyboard.
 /// - Top bar: Home and Library, Search and the quick menu, then Turbo, the controller's battery and the time.
-/// - Quick menu (the Menu button): Turbo, FPS counter, sounds, volume, start with Windows, back to the desktop,
-///   sleep, restart and shut down (those three ask first).
+/// - Quick menu (the Menu button): volume, Turbo, FPS counter, settings, back to the desktop, sleep, restart and shut
+///   down (those three ask first).
 /// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
 /// keys or the mouse, with a soft click for each move (Services/UiSound.cs). The parts live in
-/// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs and ConsoleView.Starting.cs (from Play until the
-/// game is on screen).
+/// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs, ConsoleView.Pad.cs (pages over the page, and how
+/// the controller in use names its buttons) and ConsoleView.Starting.cs (from Play until the game is on screen).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
 {
@@ -98,6 +98,7 @@ public sealed partial class ConsoleView : UserControl
         _query = "";
         CloseMenu(instant: true);
         CloseAsk();
+        CloseOverlays(instant: true);
         ShowPage(library: false);
         BuildShelf(focus: 0, entering: true);
         _zone = Zone.Shelf;
@@ -225,6 +226,7 @@ public sealed partial class ConsoleView : UserControl
         if (_menuOpen) { MenuInput(pad); return; }
         if (pad == Pad.Menu && !_keysOpen) { OpenMenu(); return; } // on the keyboard, Menu is Done
         if (_keysOpen) { KeysInput(pad); return; }
+        if (_overlays.Count > 0) { _overlays[^1].Input(pad); return; }
 
         switch (pad)
         {
@@ -287,7 +289,7 @@ public sealed partial class ConsoleView : UserControl
     private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_start is not null || _askOpen || _menuOpen || char.IsControl(e.Character)) return;
+        if (_start is not null || _askOpen || _menuOpen || _overlays.Count > 0 || char.IsControl(e.Character)) return;
         if (e.Character == ' ' && !(_searching && (_keysOpen || _query.Length > 0))) return; // Space pressed a thing
         if (!_searching) OpenSearch(showKeys: false);
         TypeKey(e.Character.ToString());
@@ -434,6 +436,9 @@ public sealed partial class ConsoleView : UserControl
         if (PointerShowing(out var info))
             NotePointer($"console: pointer still showing right after hiding it (WinUI may take a moment), over {Over(info)}");
     }
+
+    /// <summary>The controller was used last, not the mouse.</summary>
+    internal bool PadInUse => _padInUse;
 
     private void ShowPointer()
     {
@@ -590,7 +595,7 @@ public sealed partial class ConsoleView : UserControl
     private void RefreshFocus()
     {
         ShelfRing.Opacity = _zone == Zone.Shelf && !_library ? 1 : 0;
-        PlayRing.Opacity = _zone == Zone.Play ? 1 : 0;
+        RefreshPlayRow();
         RefreshBar();
         RefreshFilters();
         if (_zone != Zone.Grid && LibraryGrid.SelectedIndex >= 0)
