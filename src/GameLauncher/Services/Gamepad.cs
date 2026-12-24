@@ -188,7 +188,7 @@ internal sealed partial class Gamepad
             if (sx * sx + sy * sy > x * x + y * y) (x, y) = (sx, sy);
         }
 
-        for (uint i = 0; i < 4; i++)
+        for (uint i = 0; i < 4 && TestPad is null; i++)
         {
             if (!_present[i] && !lookAtEmpty) continue;
             var there = GetState(i, out var s) == Ok;
@@ -318,7 +318,7 @@ internal sealed partial class Gamepad
     /// this thread.</summary>
     private async void LookForPlayStations()
     {
-        if (_looking) return;
+        if (_looking || TestPad is not null) return;
         _looking = true;
         var have = _playStations.Select(p => p.Pad.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var found = await Task.Run(() =>
@@ -388,7 +388,8 @@ internal sealed partial class Gamepad
 
     /// <summary>Tests press buttons without a controller, also while the launcher is behind a game: GAMELAUNCHER_TESTPAD is
     /// a file with "xbox" and the held buttons in hex (xbox 0400 is Home), or "dualsense", "dualshock" and the bytes of a
-    /// cable report in hex.</summary>
+    /// cable report in hex. Real controllers are left alone then, neither read nor vibrated: somebody may be playing with
+    /// one while a test runs out of sight.</summary>
     private static readonly string? TestPad = Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTPAD");
     private PlayStationPad.Reading _testReading;
     private Held _testHeld;
