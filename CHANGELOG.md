@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
 ### Added
 
 - Console mode looks and sounds more like a console's home screen. The game you're on fills the screen with its Steam store screenshots, one after another (fetched the first time you rest on it, then kept), sharp up to 4K; a game Steam doesn't sell keeps its banner. Its own music plays when a soundtrack came with it on your PC, in the game's folder or in Steam's soundtrack folder, and every other game gets Salad Launcher's own calm theme, made by the launcher as it plays (no download, nothing borrowed). Music fades from game to game, stops while a game runs, and has its own switch in the quick menu.
@@ -75,7 +77,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.1.0...v1.2.0

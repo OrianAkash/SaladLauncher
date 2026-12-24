@@ -18,7 +18,7 @@
     <Copyright>Copyright (c) 2026 Akash (Kaung Thant Win)</Copyright>
     <RepositoryUrl>https://github.com/OrianAkash/SaladLauncher</RepositoryUrl>
     <!-- Release builds get their version from the git tag (.github/workflows/release.yml) -->
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <!-- Keep the product version a plain 1.2.0 (no +commit) -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\SaladLauncher.ico</ApplicationIcon>
