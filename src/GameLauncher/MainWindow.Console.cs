@@ -55,7 +55,9 @@ public sealed partial class MainWindow : IConsoleHost
     {
         if (_inConsole) { _console?.Handle(pad); return; }
         // On the desktop, the controller only does one thing: Menu opens console mode.
-        if (pad == Pad.Menu && !_dialogOpen) EnterConsole();
+        if (pad != Pad.Menu || _dialogOpen) return;
+        EnterConsole();
+        if (_inConsole) _console?.PadUsed();
     }
 
     private void ConsoleButton_Click(object sender, RoutedEventArgs e) => EnterConsole();

@@ -8,6 +8,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 - Console mode looks and sounds more like a console's home screen. The game you're on fills the screen with its Steam store screenshots, one after another (fetched the first time you rest on it, then kept), sharp up to 4K; a game Steam doesn't sell keeps its banner. Its own music plays when a soundtrack came with it on your PC, in the game's folder or in Steam's soundtrack folder, and every other game gets Salad Launcher's own calm theme, made by the launcher as it plays (no download, nothing borrowed). Music fades from game to game, stops while a game runs, and has its own switch in the quick menu.
 
+### Fixed
+
+- In console mode the mouse pointer now reliably hides while you use the controller, also right after opening console mode with it and after a game you started with it, and comes back when you move the mouse, click or scroll.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

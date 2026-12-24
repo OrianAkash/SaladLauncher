@@ -58,7 +58,9 @@ public sealed partial class ConsoleView : UserControl
         SizeChanged += (_, _) => FitDesign();
         KeyDown += OnKeyDown;
         CharacterReceived += OnCharacterReceived;
-        Stage.PointerMoved += (_, e) => PointerSeen(e);
+        Stage.AddHandler(PointerMovedEvent, new PointerEventHandler((_, e) => PointerSeen(e)), true);
+        Stage.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => ShowPointer()), true);
+        Stage.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => ShowPointer()), true);
         BuildBar();
         BuildKeyboard();
         BuildMenu();
@@ -92,6 +94,8 @@ public sealed partial class ConsoleView : UserControl
         RefreshFocus();
         RefreshStatus();
         StartClock();
+        _padInUse = false;
+        SetPointer(visible: true);
         Focus(FocusState.Programmatic);
         Wake();
 
@@ -119,7 +123,8 @@ public sealed partial class ConsoleView : UserControl
     {
         StopClock();
         Sleep(0.16);
-        ShowCursor(true);
+        _padInUse = false;
+        SetPointer(visible: true);
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
         var fade = _c.CreateScalarKeyFrameAnimation();
         fade.InsertKeyFrame(1, 0, EaseOut);
@@ -138,10 +143,11 @@ public sealed partial class ConsoleView : UserControl
         if (!active)
         {
             HideStarting();
-            ShowCursor(true);
+            SetPointer(visible: true); // over other apps' windows it is theirs anyway; this keeps it safe
             Sleep(0.3);
             return;
         }
+        SetPointer(visible: !_padInUse);
         Focus(FocusState.Programmatic);
         RefreshStatus();
         // Back from a game: it is the most recent now, so the row starts with it.
@@ -178,7 +184,7 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>A controller press, or a key mapped to one. Overlays first, then the zone the highlight is in.</summary>
     internal void Handle(Pad pad, bool fromPad = true)
     {
-        if (fromPad) ShowCursor(false); // the controller is in use: the mouse pointer would only be in the way
+        if (fromPad) PadUsed();
         if (_askOpen) { AskInput(pad); return; }
         if (_menuOpen) { MenuInput(pad); return; }
         if (pad == Pad.Menu && !_keysOpen) { OpenMenu(); return; } // on the keyboard, Menu is Done
@@ -234,7 +240,7 @@ public sealed partial class ConsoleView : UserControl
         if (e.Key == VirtualKey.Back && _searching) { TypeKey("\b"); e.Handled = true; return; }
         if (pad is { } p)
         {
-            Handle(p, fromPad: false);
+            Handle(p, fromPad: TestKeys); // for tests, the keys stand in for the controller
             e.Handled = true;
         }
     }
@@ -252,27 +258,57 @@ public sealed partial class ConsoleView : UserControl
     }
 
     // ---------- The mouse pointer ----------
+    // Hidden while the controller is in use, back as soon as the mouse is really moved (a nudge of the desk doesn't
+    // count), clicked or scrolled. Windows keeps a show count for the thread, and other code sharing this thread's
+    // input can move it (bringing the window to the front attaches it to another app's input for a moment, a game's
+    // that hid its own pointer, say), so each change sets the count to exactly shown (0) or hidden (-1) instead of
+    // stepping it once and hoping.
 
     [LibraryImport("user32.dll", EntryPoint = "ShowCursor")]
     private static partial int ShowCursorNative([MarshalAs(UnmanagedType.Bool)] bool show);
 
-    private bool _cursorHidden;
-    private Windows.Foundation.Point _lastPointer;
+    [LibraryImport("user32.dll", EntryPoint = "SetCursor")]
+    private static partial nint SetCursorNative(nint cursor);
 
-    /// <summary>The pointer hides while the controller is used and comes back as soon as the mouse moves.</summary>
-    private void ShowCursor(bool show)
+    [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
+    private static partial nint LoadCursorNative(nint instance, nint name);
+
+    private const int MoveToShow = 12; // how far the mouse has to move to bring the pointer back
+
+    private bool _cursorHidden, _padInUse;
+    private Windows.Foundation.Point? _hiddenAt; // where the mouse was once the pointer hid (its first move after)
+
+    /// <summary>The controller was used (or opened console mode): the pointer would only be in the way.</summary>
+    internal void PadUsed()
     {
-        if (show != _cursorHidden) return;
-        _cursorHidden = !show;
-        ShowCursorNative(show);
+        _padInUse = true;
+        if (!_cursorHidden) SetPointer(visible: false);
+    }
+
+    private void ShowPointer()
+    {
+        _padInUse = false;
+        if (_cursorHidden) SetPointer(visible: true);
+    }
+
+    private void SetPointer(bool visible)
+    {
+        _cursorHidden = !visible;
+        _hiddenAt = null;
+        var goal = visible ? 0 : -1;
+        var count = ShowCursorNative(visible);
+        for (var i = 0; i < 64 && count != goal; i++) count = ShowCursorNative(count < goal);
+        // The new state shows at once, not only when the mouse next moves: gone, or the arrow (console mode has no other).
+        if (_windowActive) SetCursorNative(visible ? LoadCursorNative(0, 32512 /* IDC_ARROW */) : 0);
+        if (TestKeys) App.Note($"console: pointer {(visible ? "shown" : "hidden")}, count {count}");
     }
 
     private void PointerSeen(PointerRoutedEventArgs e)
     {
-        var p = e.GetCurrentPoint(Stage).Position;
-        var moved = Math.Abs(p.X - _lastPointer.X) + Math.Abs(p.Y - _lastPointer.Y) > 3;
-        _lastPointer = p;
-        if (moved) ShowCursor(true);
+        if (!_cursorHidden) return;
+        var p = e.GetCurrentPoint(null).Position;
+        if (_hiddenAt is not { } from) { _hiddenAt = p; return; }
+        if (Math.Abs(p.X - from.X) + Math.Abs(p.Y - from.Y) > MoveToShow) ShowPointer();
     }
 
     // ---------- Pages ----------
