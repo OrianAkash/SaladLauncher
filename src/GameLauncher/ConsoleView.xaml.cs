@@ -78,6 +78,8 @@ public sealed partial class ConsoleView : UserControl
     internal void Enter()
     {
         Visibility = Visibility.Visible;
+        _awake = false; // woken below, once the row is in
+        _windowActive = true;
         FitDesign();
         _library = false;
         _searching = false;
@@ -91,6 +93,7 @@ public sealed partial class ConsoleView : UserControl
         RefreshStatus();
         StartClock();
         Focus(FocusState.Programmatic);
+        Wake();
 
         // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
@@ -115,6 +118,7 @@ public sealed partial class ConsoleView : UserControl
     internal async Task LeaveAsync()
     {
         StopClock();
+        Sleep(0.16);
         ShowCursor(true);
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
         var fade = _c.CreateScalarKeyFrameAnimation();
@@ -125,13 +129,17 @@ public sealed partial class ConsoleView : UserControl
         Visibility = Visibility.Collapsed;
     }
 
+    private bool _windowActive = true;
+
     /// <summary>The window came back to the front (a game closed) or went behind one.</summary>
     internal void WindowActive(bool active)
     {
+        _windowActive = active;
         if (!active)
         {
             HideStarting();
             ShowCursor(true);
+            Sleep(0.3);
             return;
         }
         Focus(FocusState.Programmatic);
@@ -143,6 +151,7 @@ public sealed partial class ConsoleView : UserControl
             BuildShelf(focus: 0, entering: false);
             if (_zone is Zone.Shelf or Zone.Play) RefreshFocus();
         }
+        Wake();
     }
 
     /// <summary>The library changed under console mode (a scan finished, art arrived, a game was played).</summary>
@@ -297,6 +306,8 @@ public sealed partial class ConsoleView : UserControl
         LibraryPage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         LibraryShade.Opacity = library ? 1 : 0;
         RefreshTabs();
+        RefreshSlideshow();
+        PickMusicSoon();
     }
 
     /// <summary>Puts the white highlight where <see cref="_zone"/> says, and takes it off everything else.</summary>

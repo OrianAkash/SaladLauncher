@@ -267,6 +267,7 @@ public sealed partial class ConsoleView
     {
         Pulse(pressed ?? PlayButton);
         UiSound.Play(UiSound.Kind.Launch);
+        Sleep(0.9); // the music bows out under the chime
         ShowStarting(game);
         _shelfStale = true;
         _host.PlayFromConsole(game);
@@ -283,7 +284,9 @@ public sealed partial class ConsoleView
         StartingRing.IsActive = true;
         Starting.Opacity = 1;
         await Task.Delay(TimeSpan.FromSeconds(25)); // the game normally takes the screen long before this
-        if (ticket == _startingTicket) HideStarting();
+        if (ticket != _startingTicket) return;
+        HideStarting();
+        if (_windowActive) Wake(); // the game never took the screen
     }
 
     private void HideStarting()
@@ -328,6 +331,7 @@ public sealed partial class ConsoleView
         }
         ShowArt(game, immediate);
         ShowWash(game);
+        if (!_library) PickMusicSoon();
     }
 
     private void InfoLogo_ImageOpened(object sender, RoutedEventArgs e) => InfoLogo.Opacity = 1;
@@ -338,17 +342,42 @@ public sealed partial class ConsoleView
         InfoTitle.Visibility = Visibility.Visible;
     }
 
-    // ---------- Art: the focused game's banner across the screen ----------
-    // Decoded at the screen's width (sharp on a TV, and no bigger than that), a few kept for going back and
-    // forth. While the row is moving quickly only the game you stop on is loaded, then it fades in over the last
-    // one and settles from a touch larger, like a camera finishing a push in.
+    // ---------- Art: the focused game's pictures across the screen ----------
+    // Like a console's home screen, the focused game fills the screen: its store screenshots ("scenes", Services/
+    // ArtLibrary.Scenes.cs), one after another, each settling from a touch closer as it fades in. A game with none yet
+    // shows its banner across the top while they are fetched (only once you rest on it), then the first picture
+    // fades in over it; a game Steam doesn't sell keeps its banner. While the row is moving quickly only the game
+    // you stop on is loaded. Pictures are decoded at the screen's width (sharp on a TV, no bigger than that), and a
+    // screenshot with black film bars is shown past them, so the picture fills the screen and not the bars.
+    // Between changes nothing moves (a picture that kept moving would cost the compositor a frame every refresh).
+    // The slideshow waits while a game is running or the window is behind another; with Windows animations off
+    // pictures only fade.
+
+    private enum Kind { Banner, Scene }
+
+    private const int SceneSeconds = 9;
+    private static readonly TimeSpan QuickFade = TimeSpan.FromMilliseconds(420), SceneFade = TimeSpan.FromMilliseconds(1400);
 
     private readonly Dictionary<string, BitmapImage> _art = [];
     private readonly LinkedList<string> _artOrder = new();
     private string? _artPath;
     private Image? _artFront;
+    private Kind _kindA, _kindB;
+    private float _barsA, _barsB; // the shown scenes' film bars (ArtLibrary.Scene.Bars)
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _artWait;
     private Game? _artNext;
+    private int _revealTicket;
+
+    // The focused game's scenes, as far as they are here, and the slideshow through them.
+    private string? _sceneGameId;
+    private readonly List<ArtLibrary.Scene> _scenes = [];
+    private int _sceneIndex;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _sceneTimer, _sceneWait;
+    private CancellationTokenSource? _sceneFetch;
+    private readonly Dictionary<string, long> _sceneFailed = []; // game id: when Steam couldn't be reached for it
+    /// <summary>Off while a game is starting or running, or the window is behind another: the slideshow and the
+    /// music wait.</summary>
+    private bool _awake = true;
 
     private void ShowArt(Game? game, bool immediate)
     {
@@ -367,26 +396,127 @@ public sealed partial class ConsoleView
 
     private void ShowArtNow()
     {
-        var path = _artNext?.HeroPath;
+        var game = _artNext;
+        if (game?.Id != _sceneGameId)
+        {
+            LeaveScenes();
+            _sceneGameId = game?.Id;
+            if (game is not null) LoadScenes(game);
+        }
+        if (_scenes.Count > 0)
+        {
+            if (!_scenes.Exists(s => s.File == _artPath)) ShowScene(0, slow: false);
+        }
+        else ShowPicture(game?.HeroPath, Kind.Banner, slow: false);
+    }
+
+    /// <summary>The scenes already here, and the rest asked for once the row has rested on the game a moment.</summary>
+    private void LoadScenes(Game game)
+    {
+        if (ArtLibrary.KnownScenes(game.Id) is { } known)
+        {
+            _scenes.AddRange(known.Scenes);
+            if (known.Complete) { RefreshSlideshow(); return; }
+        }
+        if (_sceneWait is null)
+        {
+            _sceneWait = DispatcherQueue.CreateTimer();
+            _sceneWait.IsRepeating = false;
+            _sceneWait.Interval = TimeSpan.FromMilliseconds(600);
+            _sceneWait.Tick += (_, _) => FetchScenes();
+        }
+        _sceneWait.Stop();
+        _sceneWait.Start();
+        RefreshSlideshow();
+    }
+
+    private async void FetchScenes()
+    {
+        var game = _artNext;
+        if (game is null || game.Id != _sceneGameId) return;
+        if (_sceneFailed.TryGetValue(game.Id, out var failed) && Environment.TickCount64 - failed < 120_000) return;
+        _sceneFetch?.Cancel();
+        var fetch = _sceneFetch = new CancellationTokenSource();
+        // A screen wider than 1920 pixels gets the full size pictures, so they stay sharp.
+        var large = ActualWidth * (XamlRoot?.RasterizationScale ?? 1) > 1920;
+        try
+        {
+            await foreach (var scene in ArtLibrary.ScenesAsync(game.Id, game.Name, large, fetch.Token))
+            {
+                if (fetch.IsCancellationRequested || game.Id != _sceneGameId) return;
+                _scenes.Add(scene);
+                if (_scenes.Count == 1) ShowScene(0, slow: true); // over the banner
+                RefreshSlideshow();
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException
+                                       or UnauthorizedAccessException)
+        {
+            if (!fetch.IsCancellationRequested) _sceneFailed[game.Id] = Environment.TickCount64;
+        }
+    }
+
+    /// <summary>Another game (or none) is focused: its slideshow and fetch stop.</summary>
+    private void LeaveScenes()
+    {
+        _sceneWait?.Stop();
+        _sceneFetch?.Cancel();
+        _sceneFetch = null;
+        _scenes.Clear();
+        _sceneIndex = 0;
+        RefreshSlideshow();
+    }
+
+    private void ShowScene(int index, bool slow)
+    {
+        _sceneIndex = index;
+        ShowPicture(_scenes[index].File, Kind.Scene, slow, _scenes[index].Bars);
+    }
+
+    /// <summary>The slideshow runs only on Home, awake, with more than one picture.</summary>
+    private void RefreshSlideshow()
+    {
+        var run = _awake && !_library && _scenes.Count > 1 && Visibility == Visibility.Visible;
+        if (!run) { _sceneTimer?.Stop(); return; }
+        if (_sceneTimer is null)
+        {
+            _sceneTimer = DispatcherQueue.CreateTimer();
+            _sceneTimer.IsRepeating = true;
+            _sceneTimer.Interval = TimeSpan.FromSeconds(SceneSeconds);
+            _sceneTimer.Tick += (_, _) =>
+            {
+                if (_scenes.Count > 1) ShowScene((_sceneIndex + 1) % _scenes.Count, slow: true);
+            };
+        }
+        if (!_sceneTimer.IsRunning) _sceneTimer.Start();
+    }
+
+    /// <summary>Puts a picture on the screen: it fades in over the one before (<paramref name="slow"/>: the
+    /// slideshow's long cross fade), which goes once it is covered.</summary>
+    private void ShowPicture(string? path, Kind kind, bool slow, float bars = 0)
+    {
         if (path == _artPath) return;
         _artPath = path;
-        ArtFrameA.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
-        ArtFrameB.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        _revealTicket++;
         if (path is null)
         {
+            ArtFrameA.OpacityTransition = new ScalarTransition { Duration = QuickFade };
+            ArtFrameB.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
             _artFront = null;
             return;
         }
         var incoming = ReferenceEquals(_artFront, ArtA) ? ArtB : ArtA;
         var frame = FrameOf(incoming);
-        var bitmap = ArtBitmap(path);
+        // Scenes are shown once each time around, so only banners are kept decoded for going back and forth.
+        var bitmap = kind == Kind.Banner ? ArtBitmap(path) : NewBitmap(path, 1 / (1 - 2 * bars));
         incoming.ImageOpened -= Art_ImageOpened;
         frame.OpacityTransition = null;
         frame.Opacity = 0;
-        frame.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(420) };
+        frame.OpacityTransition = new ScalarTransition { Duration = slow ? SceneFade : QuickFade };
         Canvas.SetZIndex(frame, 1);
-        Canvas.SetZIndex(FrameOf(ReferenceEquals(incoming, ArtA) ? ArtB : ArtA), 0);
+        Canvas.SetZIndex(FrameOf(Other(incoming)), 0);
+        if (ReferenceEquals(incoming, ArtA)) (_kindA, _barsA) = (kind, bars); else (_kindB, _barsB) = (kind, bars);
         incoming.Source = bitmap;
         _artFront = incoming;
         if (bitmap.PixelWidth > 0) Reveal(incoming);
@@ -399,6 +529,8 @@ public sealed partial class ConsoleView
     }
 
     private Grid FrameOf(Image image) => ReferenceEquals(image, ArtA) ? ArtFrameA : ArtFrameB;
+    private Image Other(Image image) => ReferenceEquals(image, ArtA) ? ArtB : ArtA;
+    private Kind KindOf(Image image) => ReferenceEquals(image, ArtA) ? _kindA : _kindB;
 
     private void ArtLayer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -406,36 +538,59 @@ public sealed partial class ConsoleView
         Fit(ArtB);
     }
 
-    private void Reveal(Image image)
+    private async void Reveal(Image image)
     {
         var height = Fit(image);
         var frame = FrameOf(image);
+        var ticket = _revealTicket;
         frame.Opacity = 1;
-        FrameOf(ReferenceEquals(image, ArtA) ? ArtB : ArtA).Opacity = 0; // under the new one: no dark dip between them
-        if (!Animate) return;
-        frame.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)height / 2, 0);
-        frame.Scale = Vector3.One;
-        var settle = _c.CreateVector3KeyFrameAnimation();
-        settle.InsertKeyFrame(0, new Vector3(1.04f, 1.04f, 1));
-        settle.InsertKeyFrame(1, Vector3.One, EaseOut);
-        settle.Duration = TimeSpan.FromMilliseconds(1600);
-        settle.Target = "Scale";
-        frame.StartAnimation(settle);
+        // The one before stays whole under the new one until it is covered, so the screen never dips darker
+        // halfway through, then goes.
+        var under = FrameOf(Other(image));
+        if (Animate)
+        {
+            // It settles from a touch larger, like a camera finishing a push in: a scene slowly, over its long fade.
+            var scene = KindOf(image) == Kind.Scene;
+            frame.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)height / 2, 0);
+            var settle = _c.CreateVector3KeyFrameAnimation();
+            settle.InsertKeyFrame(0, scene ? new Vector3(1.035f, 1.035f, 1) : new Vector3(1.04f, 1.04f, 1));
+            settle.InsertKeyFrame(1, Vector3.One, EaseOut);
+            settle.Duration = TimeSpan.FromMilliseconds(scene ? 2000 : 1600);
+            settle.Target = "Scale";
+            frame.StartAnimation(settle);
+        }
+        await Task.Delay((frame.OpacityTransition?.Duration ?? QuickFade) + TimeSpan.FromMilliseconds(60));
+        if (ticket != _revealTicket) return; // another picture came meanwhile and has taken over
+        under.OpacityTransition = null;
+        under.Opacity = 0;
     }
 
     /// <summary>
-    /// Art wider than the screen (a store banner, about 3 to 1) spans the width at its own shape, at the top,
-    /// fading out below: filling the height would blow it up past its pixels and cut most of it away. Art as
-    /// tall as the screen or taller fills it. Returns the art's height on screen.
+    /// A banner wider than the screen (about 3 to 1) spans the width at its own shape, at the top, fading out
+    /// below: filling the height would blow it up past its pixels and cut most of it away. A scene, or art as tall
+    /// as the screen, fills it, and only its lowest part is shaded, so the picture still leads; a scene with black
+    /// film bars is enlarged until they are off the screen. Returns the art's height on screen.
     /// </summary>
     private double Fit(Image image)
     {
         double width = ArtLayer.ActualWidth, height = ArtLayer.ActualHeight;
         if (image.Source is not BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } bitmap || width <= 0 || height <= 0)
             return height;
-        var wide = bitmap.PixelWidth * height >= bitmap.PixelHeight * width;
+        var frame = FrameOf(image);
+        var scene = KindOf(image) == Kind.Scene;
+        var wide = !scene && bitmap.PixelWidth * height >= bitmap.PixelHeight * width * 1.15; // a screen shaped picture fills
         image.Stretch = wide ? Stretch.Uniform : Stretch.UniformToFill;
-        FrameOf(image).VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        var bars = scene ? (ReferenceEquals(image, ArtA) ? _barsA : _barsB) : 0;
+        double w = bitmap.PixelWidth, h = bitmap.PixelHeight;
+        var zoom = bars > 0 ? Math.Max(width / w, height / (h * (1 - 2 * bars))) / Math.Max(width / w, height / h) : 1;
+        if (zoom > 1.001)
+        {
+            image.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+            image.RenderTransform = new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
+        }
+        else image.RenderTransform = null;
+        frame.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        if (frame.Children.Count > 1) frame.Children[1].Opacity = wide ? 1 : 0.55; // the fade into the dark below
         return wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
     }
 
@@ -447,9 +602,7 @@ public sealed partial class ConsoleView
             _artOrder.AddFirst(path);
             return known;
         }
-        // Decoded at the screen's width, which is the size it is shown at either way.
-        var width = (int)Math.Ceiling(Math.Max(ActualWidth, 1280) * (XamlRoot?.RasterizationScale ?? 1));
-        var bitmap = new BitmapImage { DecodePixelWidth = width, UriSource = new Uri(path) };
+        var bitmap = NewBitmap(path);
         _art[path] = bitmap;
         _artOrder.AddFirst(path);
         while (_artOrder.Count > 5)
@@ -458,6 +611,69 @@ public sealed partial class ConsoleView
             _artOrder.RemoveLast();
         }
         return bitmap;
+    }
+
+    /// <summary>Decoded at the screen's width, which is the size it is shown at either way (times <paramref name="zoom"/>
+    /// for a picture shown enlarged past its film bars, so it stays as sharp).</summary>
+    private BitmapImage NewBitmap(string path, double zoom = 1)
+    {
+        var width = (int)Math.Ceiling(Math.Max(ActualWidth, 1280) * (XamlRoot?.RasterizationScale ?? 1) * zoom);
+        return new BitmapImage { DecodePixelWidth = width, UriSource = new Uri(path) };
+    }
+
+    // ---------- Music: the focused game's own, else the launcher's theme ----------
+    // Picked once the row has rested on a game for a moment, so moving along the row doesn't start and stop
+    // pieces; between two games without music of their own the theme just carries on. The library is the
+    // theme's. Quiet while a game starts or runs and while the window is behind another (Services/ConsoleMusic.cs).
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _musicWait;
+    private int _musicTicket;
+
+    private void PickMusicSoon(int ms = 700)
+    {
+        if (_musicWait is null)
+        {
+            _musicWait = DispatcherQueue.CreateTimer();
+            _musicWait.IsRepeating = false;
+            _musicWait.Tick += (_, _) => PickMusic();
+        }
+        _musicWait.Interval = TimeSpan.FromMilliseconds(ms);
+        _musicWait.Stop();
+        _musicWait.Start();
+    }
+
+    private async void PickMusic()
+    {
+        if (!PcControls.Settings.Music || !_awake || Visibility != Visibility.Visible) return;
+        var ticket = ++_musicTicket;
+        var game = _library ? null : FocusedShelfGame;
+        var track = game is null ? null : await GameMusic.TrackAsync(game);
+        if (ticket != _musicTicket || !_awake || !PcControls.Settings.Music) return;
+        ConsoleMusic.Play(track ?? ConsoleMusic.Theme);
+    }
+
+    private void StopMusic(double seconds)
+    {
+        _musicTicket++;
+        _musicWait?.Stop();
+        ConsoleMusic.Stop(seconds);
+    }
+
+    /// <summary>Back in front: the slideshow and the music pick up.</summary>
+    private void Wake()
+    {
+        if (_awake) return;
+        _awake = true;
+        RefreshSlideshow();
+        PickMusicSoon(350);
+    }
+
+    /// <summary>A game is starting or the window went behind another: everything holds still and goes quiet.</summary>
+    private void Sleep(double fade)
+    {
+        _awake = false;
+        RefreshSlideshow();
+        StopMusic(fade);
     }
 
     // ---------- Colors: the game's palette in the shade, and Play in its color ----------

@@ -57,9 +57,9 @@
     </UserControl.Resources>
 
     <Grid x:Name="Stage" Background="#FF08090C">
-        <!-- Behind everything: the focused game's art across the full width. Store banners are much wider than
-             a screen, so they sit at the top at their own shape (never cropped or blown up to fill the height)
-             and fade into the dark below; art as tall as the screen fills it (ConsoleView.Home.cs). -->
+        <!-- Behind everything: the focused game's pictures, filling the screen. A store banner, much wider than
+             a screen, sits at the top at its own shape (never cropped or blown up to fill the height) and fades
+             into the dark below until the game's screenshots are here (ConsoleView.Home.cs). -->
         <Grid x:Name="ArtLayer" IsHitTestVisible="False" SizeChanged="ArtLayer_SizeChanged">
             <Grid x:Name="ArtFrameA" VerticalAlignment="Top" Opacity="0">
                 <Image x:Name="ArtA" Stretch="Uniform" />

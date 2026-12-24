@@ -49,7 +49,7 @@ Press **Ctrl + Alt + G** anywhere, type a few letters of a game (initials work t
 
 ### Console mode
 
-Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Turbo is on for every game you start there, and **Start with Windows** in its quick menu boots straight into it.
+Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Turbo is on for every game you start there, and **Start with Windows** in its quick menu boots straight into it. Like a console's home screen, the game you're on fills the screen with its pictures, one after another, and plays its own music when it came with a soundtrack on your PC; every other game gets Salad Launcher's own calm theme. **Music** in the quick menu turns it off.
 
 ### Turbo
 

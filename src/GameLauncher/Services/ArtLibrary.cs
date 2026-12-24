@@ -26,6 +26,7 @@ public static partial class ArtLibrary
     private static readonly string ArtDir = Path.Combine(DataDir, "art");
     private static readonly string FoundDir = Path.Combine(ArtDir, "store");
     private static readonly string MadeDir = Path.Combine(ArtDir, "made");
+    private static readonly string ScenesDir = Path.Combine(ArtDir, "scenes");
     private static readonly string RecordsFile = Path.Combine(DataDir, "art.json");
 
     private static readonly Lock Gate = new();
@@ -52,7 +53,8 @@ public static partial class ArtLibrary
 
     private static bool IsOurs(string path) =>
         path.StartsWith(FoundDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-        || path.StartsWith(MadeDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        || path.StartsWith(MadeDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith(ScenesDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Puts found or made art on games that have none of their own: found first, then made.
@@ -224,13 +226,14 @@ public static partial class ArtLibrary
         {
             var r = Record(game.Id);
             if (r.SteamAppId == appId) return;
-            foreach (var path in new[] { r.Cover, r.Hero, r.Logo })
+            foreach (var path in new[] { r.Cover, r.Hero, r.Logo }.Concat(r.Scenes ?? []))
                 if (path is not null && IsOurs(path))
                     try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (game.CoverPath == r.Cover) game.CoverPath = null;
             if (game.HeroPath == r.Hero) game.HeroPath = null;
             if (game.LogoPath == r.Logo) game.LogoPath = null;
             (r.Cover, r.Hero, r.Logo) = (null, null, null);
+            (r.Scenes, r.ScenesOn, r.SceneBars) = (null, null, null);
             r.SteamAppId = appId;
             r.AskedOn = null;
             SaveRecords();
@@ -338,20 +341,21 @@ public static partial class ArtLibrary
     /// Saves one picture into the launcher's art folder. Only from Steam's image servers, only real images
     /// (checked by their first bytes, not the name), at most 20 MB. Missing pictures (404) are skipped.
     /// </summary>
-    private static async Task<string?> DownloadAsync(string gameId, string kind, string? url)
+    private static async Task<string?> DownloadAsync(string gameId, string kind, string? url, string? into = null,
+                                                   CancellationToken cancel = default)
     {
         if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
             || !uri.Host.EndsWith(".steamstatic.com", StringComparison.OrdinalIgnoreCase))
             return null;
-        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 20_000_000) return null;
-        var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
         if (bytes.Length > 20_000_000 || ImageType(bytes) is not { } ext) return null;
         try
         {
-            Directory.CreateDirectory(FoundDir);
+            Directory.CreateDirectory(into ?? FoundDir);
             // A new name each time: pictures are cached by path, so reusing one would show the old picture.
-            var path = Path.Combine(FoundDir, $"{SafeId(gameId)}-{kind}-{DateTime.UtcNow.Ticks}{ext}");
+            var path = Path.Combine(into ?? FoundDir, $"{SafeId(gameId)}-{kind}-{DateTime.UtcNow.Ticks}{ext}");
             await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
             return path;
         }
@@ -667,10 +671,10 @@ public static partial class ArtLibrary
         {
             var records = Records();
             if (!_recordsTrusted) return; // an unreadable or damaged list can't tell kept files from left over ones
-            kept = records.Values.SelectMany(r => new[] { r.Cover, r.Hero, r.Logo, r.MadeCover, r.MadeHero })
+            kept = records.Values.SelectMany(r => new[] { r.Cover, r.Hero, r.Logo, r.MadeCover, r.MadeHero }.Concat(r.Scenes ?? []))
                           .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
-        foreach (var dir in new[] { FoundDir, MadeDir })
+        foreach (var dir in new[] { FoundDir, MadeDir, ScenesDir })
         {
             if (!Directory.Exists(dir)) continue;
             foreach (var file in Directory.EnumerateFiles(dir))
@@ -693,7 +697,7 @@ public static partial class ArtLibrary
         lock (Gate)
         {
             if (!Records().Remove(game.Id, out var r)) return;
-            foreach (var path in new[] { r.Cover, r.Hero, r.Logo, r.MadeCover, r.MadeHero })
+            foreach (var path in new[] { r.Cover, r.Hero, r.Logo, r.MadeCover, r.MadeHero }.Concat(r.Scenes ?? []))
                 if (path is not null && IsOurs(path))
                     try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             SaveRecords();
@@ -777,6 +781,13 @@ public sealed class ArtRecord
     public string? MadeHero { get; set; }
     /// <summary>Making art from the icon was tried, so it isn't tried again after every scan.</summary>
     public bool Made { get; set; }
+    /// <summary>Console mode's full screen pictures (Steam screenshots), in the store's order. While <see cref="ScenesOn"/>
+    /// is null they are still coming (the rest follow on); an empty list means the store has none.</summary>
+    public string[]? Scenes { get; set; }
+    /// <summary>When the pictures were all fetched, or the store said it has none (asked again after two weeks).</summary>
+    public DateTime? ScenesOn { get; set; }
+    /// <summary>For pictures with black film bars: how much of the height each bar takes (see ArtLibrary.Scene).</summary>
+    public Dictionary<string, float>? SceneBars { get; set; }
     /// <summary>Which version of the art code last asked and made; older answers are tried again once.</summary>
     public int Version { get; set; }
     public const int Current = 2;

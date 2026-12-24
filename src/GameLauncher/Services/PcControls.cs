@@ -186,6 +186,9 @@ public sealed class ConsoleSettings
 {
     /// <summary>Console mode's sounds.</summary>
     public bool Sounds { get; set; } = true;
+
+    /// <summary>Console mode's music: the focused game's own, else the launcher's theme.</summary>
+    public bool Music { get; set; } = true;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

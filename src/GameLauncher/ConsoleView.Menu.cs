@@ -15,7 +15,7 @@ namespace GameLauncher;
 /// </summary>
 public sealed partial class ConsoleView
 {
-    private enum MenuItem { Turbo, Fps, Sounds, Volume, StartWithWindows, Desktop, Sleep, Restart, ShutDown }
+    private enum MenuItem { Turbo, Fps, Sounds, Music, Volume, StartWithWindows, Desktop, Sleep, Restart, ShutDown }
 
     private sealed record MenuRow(MenuItem Item, Grid Row, FontIcon Icon, TextBlock Label, FrameworkElement? Trailing);
 
@@ -32,6 +32,7 @@ public sealed partial class ConsoleView
             (MenuItem.Turbo, "", "Turbo"),
             (MenuItem.Fps, "", "FPS counter"),
             (MenuItem.Sounds, "", "Sounds"),
+            (MenuItem.Music, "\uE7F6", "Music"),
             (MenuItem.Volume, "", "Volume"),
             (MenuItem.StartWithWindows, "", "Start with Windows"),
             (MenuItem.Desktop, "", "Desktop mode"),
@@ -57,7 +58,7 @@ public sealed partial class ConsoleView
             row.Children.Add(label);
             FrameworkElement? trailing = item switch
             {
-                MenuItem.Turbo or MenuItem.Fps or MenuItem.Sounds or MenuItem.StartWithWindows => MiniSwitch(),
+                MenuItem.Turbo or MenuItem.Fps or MenuItem.Sounds or MenuItem.Music or MenuItem.StartWithWindows => MiniSwitch(),
                 MenuItem.Volume => VolumeBar(),
                 _ => null,
             };
@@ -117,6 +118,7 @@ public sealed partial class ConsoleView
         MenuItem.Turbo => _host.ConsoleTurbo,
         MenuItem.Fps => FrameRate.Settings.On,
         MenuItem.Sounds => UiSound.On,
+        MenuItem.Music => PcControls.Settings.Music,
         MenuItem.StartWithWindows => PcControls.AtSignIn == PcControls.SignIn.Console,
         _ => false,
     };
@@ -241,6 +243,12 @@ public sealed partial class ConsoleView
                 UiSound.On = !UiSound.On;
                 PcControls.Settings.Sounds = UiSound.On;
                 PcControls.SaveSettings();
+                break;
+            case MenuItem.Music:
+                PcControls.Settings.Music = !PcControls.Settings.Music;
+                PcControls.SaveSettings();
+                if (PcControls.Settings.Music) PickMusicSoon(50);
+                else StopMusic(0.4);
                 break;
             case MenuItem.StartWithWindows:
                 PcControls.AtSignIn = _startsWithWindows ? PcControls.SignIn.Nothing : PcControls.SignIn.Console;

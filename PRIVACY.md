@@ -11,6 +11,7 @@ When a game was found without a cover, banner or logo, the launcher looks it up 
 - It sends the game's Steam app id, or its name, to `store.steampowered.com` and `api.steampowered.com`.
 - It downloads the pictures from Steam's image servers (`*.steamstatic.com`).
 - While you type a name in the **Add game** window, what you type is sent to `store.steampowered.com` to suggest matching Steam games.
+- In console mode, the first time you rest on a game, its store screenshots are found the same way (by its Steam app id, or its name) and downloaded from Steam's image servers, to fill the screen behind it.
 
 No Steam account is used and nothing else is sent. Steam's own privacy policy covers these requests: <https://store.steampowered.com/privacy_agreement/>.
 
@@ -22,6 +23,6 @@ A copy run from a build folder (not installed) never checks for updates.
 
 ## Everything else stays on your PC
 
-Starting a game hands it to the game's own launcher (Steam, Epic, Xbox and so on) on your PC. The FPS counter, when you turn it on, learns when the game draws a frame from Windows' own event tracing on your PC; it only counts them, keeps none of it and sends nothing. Logs (`launcher.log`, `crash.log`, `turbo.log`) are written to `%LOCALAPPDATA%\GameLauncher` and are never uploaded. Uninstalling removes the program; delete that folder to remove your library and settings too.
+Starting a game hands it to the game's own launcher (Steam, Epic, Xbox and so on) on your PC. Console mode's music is either a soundtrack that is already on your PC (in the game's folder, or Steam's soundtrack folder), played where it is, or the launcher's own theme, made as it plays: no music is downloaded and nothing about it is sent anywhere. The FPS counter, when you turn it on, learns when the game draws a frame from Windows' own event tracing on your PC; it only counts them, keeps none of it and sends nothing. Logs (`launcher.log`, `crash.log`, `turbo.log`) are written to `%LOCALAPPDATA%\GameLauncher` and are never uploaded. Uninstalling removes the program; delete that folder to remove your library and settings too.
 
 Questions: open an issue at <https://github.com/OrianAkash/SaladLauncher/issues>.
