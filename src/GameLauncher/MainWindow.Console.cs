@@ -37,7 +37,7 @@ public sealed partial class MainWindow : IConsoleHost
         Activated += (_, e) =>
         {
             var active = e.WindowActivationState != WindowActivationState.Deactivated;
-            ReadPad(active);
+            ReadPad(active || _console is { Starting: true });
             _console?.WindowActive(active && _inConsole);
         };
         if (Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument))
@@ -176,6 +176,14 @@ public sealed partial class MainWindow : IConsoleHost
         _consolePlays++;
         return LaunchAsync(game);
     }
+
+    public void AskAgain(Game game)
+    {
+        try { GameLibrary.Launch(game, quiet: true); }
+        catch (Exception e) { App.Note($"could not ask again for {game.Id}: {e.Message}"); }
+    }
+
+    public void StartOver() => ReadPad(_windowActive);
 
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 

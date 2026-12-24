@@ -19,6 +19,10 @@ internal interface IConsoleHost
     IReadOnlyList<Game> ConsoleGames { get; }
     /// <summary>Starts a game. Null once it was asked for, else why it could not be (the message is on screen).</summary>
     Task<string?> PlayFromConsole(Game game);
+    /// <summary>The store forgot the game that is starting (it updated itself): asks it once more.</summary>
+    void AskAgain(Game game);
+    /// <summary>The game is on screen, or it isn't coming.</summary>
+    void StartOver();
     /// <summary>The launcher's window.</summary>
     nint Window { get; }
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
@@ -172,6 +176,9 @@ public sealed partial class ConsoleView : UserControl
         }
         Wake();
     }
+
+    /// <summary>A game is starting: B works whichever window has the front.</summary>
+    internal bool Starting => _start is not null;
 
     /// <summary>The game that was started closed (maybe before it was ever on screen).</summary>
     internal void GameClosed() => _start?.Stop();

@@ -13,10 +13,14 @@ namespace GameLauncher.Services;
 /// tests. The front itself is never held on to: the game gets it as soon as it asks.
 ///
 /// - The game is there once a program from its folder (or one that such a program started) has a window that fills the
-///   screen and has shown frames (FrameCounter; without access to that, once the window has been up a moment). Then the
-///   screen goes black, the black fades away over the running game, and the launcher ends up right behind it.
+///   screen and draws (FrameCounter; without access to that, once the window has been up a moment). Some games show one
+///   empty frame and then load for seconds, so it waits for frames that keep coming. Then the screen goes black, the
+///   black fades away over the running game, and the launcher ends up right behind it.
 /// - It steps aside, still full screen but no longer on top, when another window keeps the front: a store asking
 ///   something, an error, the game's own launcher. If the game's window opens after that, it covers again until it draws.
+/// - Epic's launcher and the EA app show windows that ask nothing (EA's banner, the EA app itself once the game runs,
+///   Epic updating itself): those stay behind it. What Epic is up to comes from its log (EpicLog); when an update made it
+///   forget the game, it is asked once more.
 /// - A game that takes the whole display for itself (exclusive full screen) gets it at once.
 /// - It gives up when nothing of the game shows up, or it is gone again.
 /// Nothing here waits for anything before the game is started, and the game itself is never touched.
@@ -33,8 +37,13 @@ internal sealed unsafe partial class GameStart
     private const int SwitchPatience = 700;   // one that was open before: the user went to it
     private const int LaunchingPatience = 15_000; // Steam's "Launching" note, which closes by itself after about 3 s
     private const int WaitingPatience = 2500; // a store's or the game's window that is up without the front
-    private const int DrawnAnyway = 8000;     // a full screen window without any frame counted: show it all the same
-    private const int NothingAfter = 45_000, GoneAfter = 10_000, CoverAtMost = 75_000, AsideAtMost = 180_000;
+    private const int StorePatience = 45_000; // Epic's or EA's window while it has nothing to ask
+    private const int EpicPatience = 8000;    // Epic's window when its log doesn't say what it is for
+    private const int DrawnAnyway = 45_000;   // a full screen window without any frame counted: show it all the same
+    private const int SteadyMs = 500, SteadyFrames = 5; // the game really draws: this many frames in this time
+    private const int FewFrames = 15_000;     // it drew something, but never that many
+    private const int NothingAfter = 45_000, NothingFromStoreAfter = 90_000, GoneAfter = 10_000;
+    private const int CoverAtMost = 150_000, AsideAtMost = 180_000;
 
     private readonly nint _window;
     private readonly string _name;
@@ -42,6 +51,9 @@ internal sealed unsafe partial class GameStart
     private readonly Action _black;
     private readonly Action<bool> _aside;
     private readonly Action<End> _over;
+    private readonly Action _again;
+    private readonly bool _steam;
+    private readonly EpicLog _epic = new();
     private readonly long _began = Environment.TickCount64;
     private readonly HashSet<nint> _windowsBefore;
     private volatile bool _stop;
@@ -50,11 +62,12 @@ internal sealed unsafe partial class GameStart
     // What runs: every program seen, the ones that were there before, and the game's.
     private readonly Dictionary<int, string> _paths = [];
     private readonly HashSet<int> _before = [], _game = [], _family = []; // the family: also the game's programs that are gone
-    private bool _gameSeen;
+    private bool _gameSeen, _storeSeen;
 
     // The game's full screen window, once there is one.
     private nint _big;
-    private long _bigSince, _bigFrames;
+    private long _bigSince, _bigFrames, _firstFrame, _gaveFront;
+    private readonly Queue<(long At, long Frames)> _drawing = [];
 
     // The other window in front, or waiting behind.
     private (int Pid, bool Launching) _odd;
@@ -65,15 +78,18 @@ internal sealed unsafe partial class GameStart
     private int _raised, _burst;
     private long _burstSince;
     private long _coverSince, _asideSince, _quietSince;
+    private bool _asideForEpic, _askedAgain;
 
     /// <param name="window">The launcher's window, full screen.</param>
     /// <param name="folder">The game's folder (Turbo.GameFolder), or null when it isn't known.</param>
     /// <param name="black">The loading screen has to turn black now, in <see cref="BlackMs"/>.</param>
     /// <param name="aside">It is no longer on top (true), or on top again.</param>
-    /// <param name="over">It ended. All three are called on this class' own thread.</param>
-    public GameStart(nint window, string name, string? folder, Action black, Action<bool> aside, Action<End> over)
+    /// <param name="over">It ended.</param>
+    /// <param name="again">The store forgot the game: ask it once more. All four are called on this class' own thread.</param>
+    /// <param name="steam">Steam starts it: its first frame is enough.</param>
+    public GameStart(nint window, string name, string? folder, bool steam, Action black, Action<bool> aside, Action<End> over, Action again)
     {
-        (_window, _name, _black, _aside, _over) = (window, name, black, aside, over);
+        (_window, _name, _steam, _black, _aside, _over, _again) = (window, name, steam, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
         _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
     }
@@ -125,7 +141,8 @@ internal sealed unsafe partial class GameStart
             if (now >= nextPrograms)
             {
                 FindPrograms();
-                nextPrograms = now + (_covering ? ProcessMs : ProcessMs * 2);
+                AskEpic(now);
+                nextPrograms = now + ProcessMs;
             }
             if (now >= nextLook)
             {
@@ -158,8 +175,11 @@ internal sealed unsafe partial class GameStart
         {
             (_big, _bigSince) = (big, now);
             _bigFrames = big == 0 ? 0 : Frames(PidOf(big), windows);
-            if (big != 0) Say($"game window ({KindOf(big)}, {Path.GetFileName(PathOf(PidOf(big)))})");
+            (_firstFrame, _gaveFront) = (0, 0);
+            _drawing.Clear();
+            if (big != 0) Say($"game window ({KindOf(big)}, {Path.GetFileName(PathOf(PidOf(big)))}), in front: {(mine ? "the launcher" : Path.GetFileName(PathOf(frontPid)))}");
         }
+        var storeDone = _game.Count > 0 && IsEpicOrEa(frontPid); // it still has the front, with nothing left to do
 
         if (big != 0)
         {
@@ -174,10 +194,16 @@ internal sealed unsafe partial class GameStart
             var up = now - _bigSince;
             if (_counting) FrameCounter.Flush();
             var frames = Frames(pid, windows) - _bigFrames;
-            var drawn = _counting ? frames >= 3 || (frames >= 1 && up >= 500) || up >= DrawnAnyway : up >= 900;
-            if (_covering && drawn && (inFront || mine))
+            var drawn = _counting ? Draws(frames, up, now) || up >= DrawnAnyway : up >= 900;
+            if (_covering && !drawn && !inFront && (frontPid == Environment.ProcessId || storeDone) && up >= 300 && now - _gaveFront > 2000)
             {
-                Say(_counting ? $"drew {frames} frames" : "window has been up a moment");
+                // Some games wait for the front before they draw anything.
+                _gaveFront = now;
+                GiveFront(big);
+            }
+            if (_covering && drawn && (inFront || mine || storeDone))
+            {
+                Say(_counting ? $"drew {frames} frames{(_firstFrame == 0 ? "" : $", the first {(now - _firstFrame) / 1000.0:0.0} s ago")}" : "window has been up a moment");
                 Reveal(big, pause);
                 return End.Playing;
             }
@@ -194,6 +220,15 @@ internal sealed unsafe partial class GameStart
         // Anything else that keeps the front, or waits behind the loading screen.
         var other = !mine && !(big != 0 && (frontPid == PidOf(big) || IsGame(frontPid))) && !IsQuiet(front) ? front : 0;
         var launching = other != 0 && IsLaunchingNote(other, frontPid);
+        if (!_covering && _asideForEpic && big == 0 && _epic is { Going: true, Asks: false })
+        {
+            // Epic has its answer. Its window stays open, but there is nothing more to do in it.
+            _asideForEpic = false;
+            Cover();
+            _aside(false);
+            _odd = default;
+            Say("Epic has its answer, covered again");
+        }
         if (other == 0)
         {
             _odd = default;
@@ -210,6 +245,7 @@ internal sealed unsafe partial class GameStart
             if (_odd != (frontPid, launching)) (_odd, _oddSince) = ((frontPid, launching), now);
             _quietSince = now;
             var patience = launching ? LaunchingPatience
+                         : IsEpicOrEa(frontPid) ? PatienceWithStore(other, frontPid, Patience)
                          : _windowsBefore.Contains(other) && !Turbo.IsStoreLauncher(PathOf(frontPid)) && !IsSteam(frontPid) ? SwitchPatience
                          : Patience;
             if (_covering && now - _oddSince >= patience) StepAside(other);
@@ -218,7 +254,8 @@ internal sealed unsafe partial class GameStart
 
         // Over?
         if (_game.Count > 0) _quietSince = now;
-        if (now - _quietSince > (_gameSeen ? GoneAfter : NothingAfter)) return _gameSeen ? End.Closed : End.NeverStarted;
+        if (now - _quietSince > (_gameSeen ? GoneAfter : _storeSeen || _epic.Known ? NothingFromStoreAfter : NothingAfter))
+            return _gameSeen ? End.Closed : End.NeverStarted;
         if (_covering ? now - _coverSince > CoverAtMost : now - _asideSince > AsideAtMost) return End.TooSlow;
         return null;
     }
@@ -230,14 +267,47 @@ internal sealed unsafe partial class GameStart
         foreach (var gone in _waiting.Keys.Where(k => !windows.Exists(w => w.Handle == k)).ToList()) _waiting.Remove(gone);
         foreach (var w in windows)
         {
+            if (_epic is { Asks: true, Updating: false } && IsEpic(w.Pid) && w.Titled && w.Handle != front) return w.Handle;
             if (w.Handle == front || _windowsBefore.Contains(w.Handle) || !w.Titled) continue;
             if ((w.Style & (WsExTopmost | WsExNoActivate | WsExToolWindow)) != 0) continue; // notes that go by themselves
             if (!IsGame(w.Pid) && !Turbo.IsStoreLauncher(PathOf(w.Pid)) && !IsSteam(w.Pid)) continue;
             if (IsQuiet(w.Handle) || IsLaunchingNote(w.Handle, w.Pid)) continue;
             if (!_waiting.TryGetValue(w.Handle, out var since)) _waiting[w.Handle] = now;
-            else if (now - since >= WaitingPatience) return w.Handle;
+            else if (now - since >= (IsEpicOrEa(w.Pid) ? PatienceWithStore(w.Handle, w.Pid, WaitingPatience) : WaitingPatience)) return w.Handle;
         }
         return 0;
+    }
+
+    /// <summary>How long a window of Epic's launcher or the EA app may stay before it gets the screen: at once when it is
+    /// known to ask something, long when it is known not to.</summary>
+    private int PatienceWithStore(nint window, int pid, int usual)
+    {
+        if (_game.Count > 0) return StorePatience; // the game runs: the EA app opens its own window then
+        if ((GetWindowLongPtrW(window, GwlExStyle) & WsExToolWindow) != 0) return StorePatience; // EA's banner
+        if (!IsEpic(pid) || !_epic.Known) return usual;
+        return _epic.Updating || _epic.Going ? StorePatience : _epic.Asks ? 0 : EpicPatience;
+    }
+
+    /// <summary>What Epic is up to, and once more the game when an update made it forget.</summary>
+    private void AskEpic(long now)
+    {
+        if (!_paths.Keys.Any(IsEpic)) return;
+        _epic.Read(now);
+        if (_askedAgain || _game.Count > 0 || !_epic.Forgot(now)) return;
+        _askedAgain = true;
+        Say("Epic updated itself and forgot the game, asked again");
+        _again();
+    }
+
+    /// <summary>The game draws. Steam's games: from their first frame. Others: once frames keep coming, since some show one
+    /// and then load for seconds more (God of War: 6 s).</summary>
+    private bool Draws(long frames, long up, long now)
+    {
+        if (frames > 0 && _firstFrame == 0) _firstFrame = now;
+        if (_steam) return frames >= 3 || (frames >= 1 && up >= 500);
+        _drawing.Enqueue((now, frames));
+        while (now - _drawing.Peek().At > SteadyMs) _drawing.Dequeue();
+        return frames - _drawing.Peek().Frames >= SteadyFrames || (_firstFrame != 0 && now - _firstFrame >= FewFrames);
     }
 
     /// <summary>Frames the window's program has shown, and the game's programs without a window of their own (some games
@@ -252,7 +322,8 @@ internal sealed unsafe partial class GameStart
     }
 
     private bool DrewLately(int pid) =>
-        _counting && FrameCounter.For(pid) is { } c && Stopwatch.GetTimestamp() - c.Count.At < Stopwatch.Frequency;
+        _counting && FrameCounter.For(pid) is { } c && Stopwatch.GetTimestamp() - c.Count.At < Stopwatch.Frequency
+        && (_steam || c.Count.Frames >= SteadyFrames * 2);
 
     /// <summary>One of the game's programs: not a store's launcher it started (Rockstar's, say), which is a window to
     /// step aside for.</summary>
@@ -261,12 +332,19 @@ internal sealed unsafe partial class GameStart
     /// <summary>A program that started after Play, outside the game's folder: the game itself where the folder isn't known
     /// or isn't where it runs (Xbox games).</summary>
     private bool IsNewProgram(int pid) =>
-        !_before.Contains(pid) && PathOf(pid) is { Length: > 0 } path && !Turbo.IsStoreLauncher(path) && !IsSteam(pid)
+        !_before.Contains(pid) && PathOf(pid) is { Length: > 0 } path && !Turbo.IsStoreLauncher(path) && !IsSteam(pid) && !IsEpic(pid)
         && !path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\", StringComparison.OrdinalIgnoreCase);
 
     private bool IsSteam(int pid) =>
         Path.GetFileName(PathOf(pid)) is var file
         && (file.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("steamwebhelper.exe", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Epic's launcher, and the small programs it updates itself with.</summary>
+    private bool IsEpic(int pid) =>
+        PathOf(pid) is { Length: > 0 } path && (path.Contains(@"\Epic Games\Launcher\", StringComparison.OrdinalIgnoreCase)
+                                                || Path.GetFileName(path).StartsWith("EpicGamesLauncher", StringComparison.OrdinalIgnoreCase));
+
+    private bool IsEpicOrEa(int pid) => IsEpic(pid) || PathOf(pid).Contains(@"\EA Desktop\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Steam's note that it is launching the game: by its name, or in another language by its shape (600 by 286).</summary>
     private bool IsLaunchingNote(nint window, int pid)
@@ -313,6 +391,7 @@ internal sealed unsafe partial class GameStart
         {
             var path = _paths[pid] = Native.ProcessPath(pid) ?? "";
             if (first) _before.Add(pid);
+            else if (IsEpicOrEa(pid)) _storeSeen = true;
             if (_folder is not null && pid != Environment.ProcessId && path.StartsWith(_folder, StringComparison.OrdinalIgnoreCase)) _family.Add(pid);
         }
         if (!first && fresh.Count > 0 && _family.Count > 0)
@@ -344,7 +423,7 @@ internal sealed unsafe partial class GameStart
 
     /// <summary>
     /// Puts the loading screen back over anything that got above it: the game's windows, the taskbar, and any other big
-    /// one. Small ones stay (the volume, a message's note). False when something keeps coming back over it, which
+    /// one, and EA's banner. Other small ones stay (the volume, a message's note). False when something keeps coming back over it, which
     /// would only flicker: that one gets the screen.
     /// </summary>
     private bool KeepOnTop()
@@ -377,7 +456,7 @@ internal sealed unsafe partial class GameStart
             var pid = PidOf(w);
             if (pid == Environment.ProcessId) continue; // the FPS counter
             var big = width * height * 10 >= (long)(mine.Right - mine.Left) * (mine.Bottom - mine.Top);
-            if (!big && !_game.Contains(pid) && KindOf(w) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) continue;
+            if (!big && !_game.Contains(pid) && !IsEpicOrEa(pid) && KindOf(w) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) continue;
             if (DwmGetWindowAttribute(w, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) continue;
             return w;
         }
@@ -392,6 +471,7 @@ internal sealed unsafe partial class GameStart
         if (PidOf(Native.InFront()) == Environment.ProcessId) Native.GiveFront(window);
         Uncover(window);
         _asideSince = Environment.TickCount64;
+        _asideForEpic = IsEpic(PidOf(window));
         _waiting.Clear();
     }
 
@@ -411,7 +491,7 @@ internal sealed unsafe partial class GameStart
     /// <summary>The game is running behind the loading screen: to black, and then the black fades off the game.</summary>
     private void Reveal(nint game, Pause pause)
     {
-        if (PidOf(Native.InFront()) == Environment.ProcessId) Native.GiveFront(game);
+        GiveFront(game);
         _black();
         for (var until = Environment.TickCount64 + BlackMs + 30; Environment.TickCount64 < until; pause.For(KeepMs)) KeepOnTop();
 
@@ -428,6 +508,14 @@ internal sealed unsafe partial class GameStart
         SetLayeredWindowAttributes(_window, 0, 0, 2);
         Uncover(game);
         SetWindowLongPtrW(_window, GwlExStyle, GetWindowLongPtrW(_window, GwlExStyle) & ~(nint)(WsExLayered | WsExTransparent));
+    }
+
+    /// <summary>The front to the game, when the launcher or a store that is done still has it.</summary>
+    private void GiveFront(nint game)
+    {
+        var pid = PidOf(Native.InFront());
+        if (pid == Environment.ProcessId) Native.GiveFront(game);
+        else if (IsEpicOrEa(pid)) Native.BringToFront(game);
     }
 
     private void Say(string what) =>

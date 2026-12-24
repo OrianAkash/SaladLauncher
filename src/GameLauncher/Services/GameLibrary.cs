@@ -249,7 +249,7 @@ public static class GameLibrary
     }
 
     /// <summary>The id in a game's Steam link (also one added by hand), or null when Steam doesn't start it.</summary>
-    private static ulong? SteamId(Game game)
+    internal static ulong? SteamId(Game game)
     {
         foreach (var link in new[] { "steam://rungameid/", "steam://run/" })
             if (game.LaunchTarget.StartsWith(link, StringComparison.OrdinalIgnoreCase)

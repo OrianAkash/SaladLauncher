@@ -6,7 +6,7 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ### Added
 
-- Starting a game in console mode looks like it does on a console. The row clears away, the game's picture and logo fill the screen with a small ring under them, and the game comes up out of black once it really draws. The windows in between (Steam's, the taskbar, the game's own empty first one) stay behind the picture. If a store asks something, or the game has a launcher of its own, that shows over the picture so you can answer it. Press B to go back to the row.
+- Starting a game in console mode looks like it does on a console. The row clears away, the game's picture and logo fill the screen with a small ring under them, and the game comes up out of black once it really draws. The windows in between (Steam's, the taskbar, the game's own empty first one) stay behind the picture. If a store asks something, or the game has a launcher of its own, that shows over the picture so you can answer it. EA's banner, the EA app and Epic's updates stay behind the picture, and when Epic asks which save to use, the start carries on by itself once you picked. Press B to go back to the row.
 
 ### Changed
 

@@ -43,10 +43,11 @@ public sealed partial class ConsoleView
     {
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
-        start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game),
+        start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game), steam: GameLibrary.SteamId(game) is not null,
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
-            over: end => OnScreen(() => StartOver(end)));
+            over: end => OnScreen(() => StartOver(end)),
+            again: () => OnScreen(() => _host.AskAgain(game)));
         _start = start;
         _startGame = game;
         var ticket = ++_startTicket;
@@ -115,6 +116,7 @@ public sealed partial class ConsoleView
     private void StartOver(GameStart.End end)
     {
         _start = null;
+        _host.StartOver();
         // Behind the game nobody sees it go.
         HideStart(instant: end == GameStart.End.Playing);
         WindowActive(_windowActive);
