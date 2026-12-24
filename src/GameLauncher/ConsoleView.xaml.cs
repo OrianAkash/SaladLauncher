@@ -262,9 +262,14 @@ public sealed partial class ConsoleView : UserControl
     // Hidden while the controller is in use, back as soon as the mouse is really moved (a nudge of the desk doesn't
     // count), clicked or scrolled. Windows keeps a show count for the thread, and other code sharing this thread's
     // input can move it (bringing the window to the front attaches it to another app's input for a moment, a game's
-    // that hid its own pointer, say; and WinUI shows it again by itself when the mouse is nudged), so each change sets
-    // the count to exactly shown (0) or hidden (-1) instead of stepping it once and hoping, and every controller
-    // press hides it again, whatever showed it meanwhile.
+    // that hid its own pointer, say; and WinUI shows it again by itself when the mouse is nudged or what is under it
+    // changes), so each change sets the count to exactly shown (0) or hidden (-1) instead of stepping it once and
+    // hoping. But over WinUI's content the pointer belongs to WinUI's own input thread, not this one, so neither the
+    // count nor SetCursor reaches it there. The console view's own cursor is set to a blank one too, for that thread
+    // to draw, and while the controller is in use Windows is asked a few times a second whether a pointer shows (one
+    // cheap call). If it does, it is hidden again, nudged by a pixel for WinUI to look again, and then moved to the
+    // corner of the screen, which is what reliably gets it out of sight. (The check can't tell WinUI's copy of the
+    // blank pointer from a visible one, so it goes to the corner even where the blank one would do.)
 
     [LibraryImport("user32.dll", EntryPoint = "ShowCursor")]
     private static partial int ShowCursorNative([MarshalAs(UnmanagedType.Bool)] bool show);
@@ -275,17 +280,124 @@ public sealed partial class ConsoleView : UserControl
     [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
     private static partial nint LoadCursorNative(nint instance, nint name);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorInfo
+    {
+        public int Size, Flags;
+        public nint Cursor;
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetCursorInfo")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorInfoNative(ref CursorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint
+    {
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "WindowFromPoint")]
+    private static partial nint WindowFromPointNative(ScreenPoint point);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    private static partial uint WindowThreadNative(nint window, out uint process);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCurrentThreadId")]
+    private static partial uint CurrentThreadNative();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    private static unsafe partial int ClassNameNative(nint window, char* name, int max);
+
+    [LibraryImport("user32.dll", EntryPoint = "CreateCursor")]
+    private static unsafe partial nint CreateCursorNative(nint instance, int hotX, int hotY, int width, int height, byte* and, byte* xor);
+
+    [LibraryImport("user32.dll", EntryPoint = "DestroyCursor")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyCursorNative(nint cursor);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetCursorPos")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPosNative(int x, int y);
+
+    [LibraryImport("user32.dll", EntryPoint = "MonitorFromPoint")]
+    private static partial nint MonitorFromPointNative(ScreenPoint point, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public int Left, Top, Right, Bottom;
+        public int WorkLeft, WorkTop, WorkRight, WorkBottom;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MonitorInfoNative(nint monitor, ref MonitorInfo info);
+
+    private static Microsoft.UI.Input.InputCursor? _blankCursor, _arrowCursor;
+    private static bool _blankTried;
+
+    /// <summary>
+    /// A pointer with nothing in it, for WinUI's input thread to draw: Windows makes an empty 32 by 32 cursor (every
+    /// pixel left as it is) and WinUI copies it into one of its own (IInputCursorStaticsInterop.CreateFromHCursor,
+    /// in the Windows App SDK's Microsoft.UI.Input.InputCursor.Interop.h). Made once; null if that fails.
+    /// </summary>
+    private static unsafe Microsoft.UI.Input.InputCursor? BlankCursor()
+    {
+        if (_blankTried) return _blankCursor;
+        _blankTried = true;
+        var and = stackalloc byte[128];
+        var xor = stackalloc byte[128];
+        new Span<byte>(and, 128).Fill(0xFF); // keep the screen
+        new Span<byte>(xor, 128).Clear(); // and change nothing
+        var handle = CreateCursorNative(0, 0, 0, 32, 32, and, xor);
+        if (handle == 0) return null;
+        nint interop = 0, made = 0;
+        try
+        {
+            var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor");
+            var iid = new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117");
+            if (Marshal.QueryInterface(factory.ThisPtr, in iid, out interop) < 0) return null;
+            // IInspectable's six methods first, then CreateFromHCursor.
+            var create = (delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)(*(void***)interop)[6];
+            if (create(interop, handle, &made) < 0 || made == 0) return null;
+            _blankCursor = Microsoft.UI.Input.InputCursor.FromAbi(made);
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or TypeLoadException)
+        {
+            App.Note($"console: blank pointer not made ({e.GetType().Name} {e.HResult:x8})");
+        }
+        finally
+        {
+            if (made != 0) Marshal.Release(made);
+            if (interop != 0) Marshal.Release(interop);
+            DestroyCursorNative(handle); // WinUI keeps its own copy
+        }
+        return _blankCursor;
+    }
+
+    private static Microsoft.UI.Input.InputCursor ArrowCursor() =>
+        _arrowCursor ??= Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Arrow);
+
     private const int MoveToShow = 12; // how far the mouse has to move to bring the pointer back
 
     private bool _cursorHidden, _padInUse;
-    private int _pointerNotes; // lines written this time in console mode about a count something else moved
+    private int _pointerNotes; // lines written this time in console mode about the pointer showing by itself
     private Windows.Foundation.Point? _hiddenAt; // where the mouse was once the pointer hid (its first move after)
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _pointerWatch;
+    private int _hideMisses; // checks in a row that found the pointer showing though it was hidden again
+    private bool _parked; // moved to the screen's corner as the last resort, until the mouse is used
 
     /// <summary>The controller was used (or opened console mode): the pointer would only be in the way.</summary>
     internal void PadUsed()
     {
         _padInUse = true;
         SetPointer(visible: false); // every press: a nudge of the mouse may have brought it back without a word
+        if (PointerShowing(out var info))
+            NotePointer($"console: pointer still showing right after hiding it (WinUI may take a moment), over {Over(info)}");
     }
 
     private void ShowPointer()
@@ -299,16 +411,101 @@ public sealed partial class ConsoleView : UserControl
         var was = _cursorHidden;
         _cursorHidden = !visible;
         _hiddenAt = null;
+        _hideMisses = 0;
+        _parked = false;
+        var before = SetCount(visible);
+        // A count that something else moved means the pointer showed or hid by itself: worth a line, a few at most.
+        var moved = before != (was ? -1 : 0);
+        if (TestKeys || moved)
+            NotePointer($"console: pointer {(visible ? "shown" : "hidden")}, count was {before}{(moved ? " (moved by something else)" : "")}");
+        if (visible) _pointerWatch?.Stop();
+        else if (_padInUse) WatchPointer(); // also when the window comes back to the front with the controller in use
+    }
+
+    /// <summary>Sets this thread's show count to exactly shown (0) or hidden (-1), and the image to match at once
+    /// (not only when the mouse next moves): gone, or the arrow (console mode has no other). The count it was.</summary>
+    private int SetCount(bool visible)
+    {
         var goal = visible ? 0 : -1;
         var count = ShowCursorNative(visible);
         var before = count + (visible ? -1 : 1);
         for (var i = 0; i < 1000 && count != goal; i++) count = ShowCursorNative(count < goal);
-        // The new state shows at once, not only when the mouse next moves: gone, or the arrow (console mode has no other).
         if (_windowActive) SetCursorNative(visible ? LoadCursorNative(0, 32512 /* IDC_ARROW */) : 0);
-        // A count that something else moved means the pointer showed or hid by itself: worth a line, a few at most.
-        var moved = before != (was ? -1 : 0);
-        if (TestKeys || (moved && _pointerNotes++ < 5))
-            App.Note($"console: pointer {(visible ? "shown" : "hidden")}, count was {before}{(moved ? " (moved by something else)" : "")}");
+        // The one WinUI's input thread draws over the content (the count above doesn't reach that thread).
+        ProtectedCursor = visible ? ArrowCursor() : BlankCursor() ?? ArrowCursor();
+        return before;
+    }
+
+    private void WatchPointer()
+    {
+        if (_pointerWatch is null)
+        {
+            _pointerWatch = DispatcherQueue.CreateTimer();
+            _pointerWatch.Interval = TimeSpan.FromMilliseconds(250);
+            _pointerWatch.Tick += (_, _) => CheckPointer();
+        }
+        if (!_pointerWatch.IsRunning) _pointerWatch.Start();
+    }
+
+    /// <summary>While the controller is in use: if the pointer shows anyway, it is hidden again, and the first few
+    /// times say what was under it, so a pointer that keeps coming back can be traced.</summary>
+    private void CheckPointer()
+    {
+        if (!_cursorHidden || !_padInUse || !_windowActive || Visibility != Visibility.Visible)
+        {
+            _pointerWatch?.Stop();
+            return;
+        }
+        if (_parked || !PointerShowing(out var info))
+        {
+            _hideMisses = 0;
+            return;
+        }
+        var before = SetCount(visible: false); // _hiddenAt stays: a mouse that is really moving still counts from there
+        var still = PointerShowing(out _);
+        NotePointer($"console: pointer showed again by itself, count was {before}, over {Over(info)}, hidden again{(still ? " failed" : "")}");
+        // WinUI may only take up a new cursor once the mouse moves: a one pixel move and back makes it look again
+        // (far below what counts as using the mouse). Still there after that: out of sight in the corner of the
+        // screen it is on, until the mouse moves (its first move after is the jump, which only sets where moving
+        // is counted from).
+        if (++_hideMisses == 1)
+        {
+            SetCursorPosNative(info.X + 1, info.Y);
+            SetCursorPosNative(info.X, info.Y);
+            return;
+        }
+        var monitor = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!MonitorInfoNative(MonitorFromPointNative(new ScreenPoint { X = info.X, Y = info.Y }, 2 /* nearest */), ref monitor)) return;
+        _hiddenAt = null;
+        _parked = SetCursorPosNative(monitor.Right - 1, monitor.Bottom - 1);
+        NotePointer($"console: pointer moved to the corner, since it kept showing");
+    }
+
+    /// <summary>Whether Windows draws the pointer now: shown, with an image (not hidden for touch or pen input).</summary>
+    private static bool PointerShowing(out CursorInfo info)
+    {
+        info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        return GetCursorInfoNative(ref info) && (info.Flags & 1 /* CURSOR_SHOWING */) != 0 && info.Cursor != 0;
+    }
+
+    /// <summary>Which window the pointer is over, for the log: this window, or another app's (its kind).</summary>
+    private static unsafe string Over(CursorInfo info)
+    {
+        var window = WindowFromPointNative(new ScreenPoint { X = info.X, Y = info.Y });
+        if (window == 0) return "no window";
+        var thread = WindowThreadNative(window, out var process);
+        var name = stackalloc char[128];
+        var length = ClassNameNative(window, name, 128);
+        var kind = new string(name, 0, Math.Max(length, 0));
+        if (thread == CurrentThreadNative()) return $"this window ({kind})";
+        var app = "";
+        try { app = System.Diagnostics.Process.GetProcessById((int)process).ProcessName; } catch (ArgumentException) { } catch (InvalidOperationException) { }
+        return $"another app's window ({app} {kind})";
+    }
+
+    private void NotePointer(string line)
+    {
+        if (TestKeys || _pointerNotes++ < 8) App.Note(line);
     }
 
     private void PointerSeen(PointerRoutedEventArgs e)

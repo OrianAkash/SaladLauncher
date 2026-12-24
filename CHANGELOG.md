@@ -4,6 +4,12 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-24
+
+### Fixed
+
+- In console mode the mouse pointer now really goes away while you use the controller. Windows kept drawing it over the console screen whatever the launcher asked, so it now moves to the bottom right corner of the screen, out of sight, and comes back from there when you move the mouse, click or scroll.
+
 ## [1.5.0] - 2026-12-24
 
 ### Added
@@ -77,7 +83,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.2.0...v1.3.0
