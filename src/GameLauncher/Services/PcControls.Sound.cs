@@ -19,8 +19,18 @@ internal static unsafe partial class PcControls
     /// <param name="InUse">Games and everything else play on it now.</param>
     public sealed record Output(string Id, string Name, string Device, OutputKind Kind, bool InUse)
     {
-        /// <summary>All of it in a few words, for the end of a line.</summary>
-        public string Full => Device.Length == 0 || Name.Length + Device.Length > 44 ? Name : $"{Name} ({Device})";
+        /// <summary>What says the most about it in the room at the end of a line: "Headphones (WH 1000XM4)", or for a long one
+        /// the device alone when its name says the kind as well ("Steam Streaming Speakers").</summary>
+        public string Full
+        {
+            get
+            {
+                const int room = 27;
+                if (Device.Length == 0) return Fit(Name, room);
+                if (Name.Length + Device.Length + 3 <= room) return $"{Name} ({Device})";
+                return Fit(Device.Contains(Name, StringComparison.OrdinalIgnoreCase) ? Device : Name, room);
+            }
+        }
     }
 
     private static readonly Guid PolicyConfigClass = new("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");

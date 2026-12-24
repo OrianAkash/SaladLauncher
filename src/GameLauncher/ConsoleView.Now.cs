@@ -100,7 +100,8 @@ public sealed partial class ConsoleView
     private Grid NowCard(out UIElement previousButton, out UIElement playButton, out UIElement nextButton, out Action<bool> refresh)
     {
         var note = new FontIcon { Glyph = "\uE8D6", FontSize = 30, Opacity = 0.6, IsTextScaleFactorEnabled = false };
-        var picture = new Image { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var image = new ImageBrush { Stretch = Stretch.UniformToFill }; // the middle of a picture that isn't square
+        var picture = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Background = image };
         var plate = new Grid { Width = PictureSide, Height = PictureSide, CornerRadius = new CornerRadius(14), Children = { note, picture } };
 
         var title = OneLine(24, bold: true);
@@ -131,8 +132,8 @@ public sealed partial class ConsoleView
             artist.Visibility = track.Artist.Length > 0 || track.Title.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             playIcon.Glyph = track.Playing ? "\uF8AE" : "\uF5B0";
             (previousIcon.Opacity, playIcon.Opacity, nextIcon.Opacity) = (track.CanPrevious ? 1 : 0.35, track.CanPlay ? 1 : 0.35, track.CanNext ? 1 : 0.35);
-            var image = TrackPicture();
-            if (!ReferenceEquals(picture.Source, image)) picture.Source = image;
+            var cover = TrackPicture();
+            if (!ReferenceEquals(image.ImageSource, cover)) image.ImageSource = cover;
             // Spotify's picture has a frame and its logo around the cover: only the cover shows.
             const double k = PictureSide / NowPlaying.CoverSide;
             (picture.Width, picture.Height) = track.Framed ? (NowPlaying.FramedSide * k, NowPlaying.FramedSide * k) : (PictureSide, PictureSide);
@@ -203,6 +204,7 @@ public sealed partial class ConsoleView
             line.Text = text;
             // Right to left scripts begin at the right, and run out at the left.
             line.FlowDirection = IsRightToLeft(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            line.FontSize = Math.Round(line.LineHeight / 1.25 * (IsTall(text) ? 0.76 : 1));
         }
         FadeEnd(line);
     }
@@ -219,6 +221,10 @@ public sealed partial class ConsoleView
             GradientStops = { new GradientStop { Offset = 0.84, Color = ink.Color }, new GradientStop { Offset = 1, Color = end } },
         };
     }
+
+    /// <summary>Scripts that stack marks above and below their letters (Tibetan, Burmese, Khmer) need more than a line's height
+    /// at the usual size, and would run into the line below.</summary>
+    private static bool IsTall(string text) => text.Any(c => c is >= '\u0F00' and <= '\u109F' or >= '\u1780' and <= '\u17FF');
 
     /// <summary>By its first letter: Hebrew, Arabic and the scripts around them.</summary>
     private static bool IsRightToLeft(string text) =>
