@@ -213,6 +213,10 @@ public sealed partial class MainWindow : IConsoleHost
         ReadPad(true);
     }
 
+    public void HeldIsNoPress() => _pad?.Swallow();
+
+    public bool MessageOpen => _toastShown || _dialogOpen;
+
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
     /// <summary>Called when the library changes (a scan, a game played) so console mode can follow.</summary>

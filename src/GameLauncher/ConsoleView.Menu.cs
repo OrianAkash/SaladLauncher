@@ -147,6 +147,7 @@ public sealed partial class ConsoleView
                     _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
                 },
             });
+        AddIdleSettings(); // ConsoleView.Idle.cs
 
         _powerMenu.Add(
             new MenuRow("\uE708", "Sleep") { Act = () => AskPower(PcControls.Power.Sleep) },

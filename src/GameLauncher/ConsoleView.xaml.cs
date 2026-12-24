@@ -30,6 +30,10 @@ internal interface IConsoleHost
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
     bool ConsoleTurbo { get; set; }
     void LeaveConsole();
+    /// <summary>What is held down on the controller now was a press already: no more come from it until it is let go.</summary>
+    void HeldIsNoPress();
+    /// <summary>A message or a dialog is over the page.</summary>
+    bool MessageOpen { get; }
     /// <summary>Windows' "Animation effects": off means things snap and fade instead of moving.</summary>
     bool Animate { get; }
 }
@@ -47,7 +51,8 @@ internal interface IConsoleHost
 /// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
 /// keys or the mouse, with a soft click for each move (Services/UiSound.cs). The parts live in
 /// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs, ConsoleView.Pad.cs (pages over the page, and how
-/// the controller in use names its buttons) and ConsoleView.Starting.cs (from Play until the game is on screen).
+/// the controller in use names its buttons), ConsoleView.Starting.cs (from Play until the game is on screen),
+/// ConsoleView.Intro.cs (the opening) and ConsoleView.Idle.cs (nobody is there).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
 {
@@ -69,8 +74,8 @@ public sealed partial class ConsoleView : UserControl
         KeyDown += OnKeyDown;
         CharacterReceived += OnCharacterReceived;
         Stage.AddHandler(PointerMovedEvent, new PointerEventHandler((_, e) => PointerSeen(e)), true);
-        Stage.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => ShowPointer()), true);
-        Stage.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => ShowPointer()), true);
+        Stage.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => { OnlyWoke(fromPad: false); ShowPointer(); }), true);
+        Stage.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => { OnlyWoke(fromPad: false); ShowPointer(); }), true);
         BuildBar();
         BuildKeyboard();
         BuildMenu();
@@ -100,7 +105,8 @@ public sealed partial class ConsoleView : UserControl
         CloseAsk();
         CloseOverlays(instant: true);
         ShowPage(library: false);
-        BuildShelf(focus: 0, entering: true);
+        var opening = TakeIntro(); // the first time: ConsoleView.Intro.cs
+        BuildShelf(focus: 0, entering: !opening);
         _zone = Zone.Shelf;
         RefreshFocus();
         RefreshStatus();
@@ -110,6 +116,7 @@ public sealed partial class ConsoleView : UserControl
         SetPointer(visible: true);
         Focus(FocusState.Programmatic);
         Wake();
+        if (opening) { PlayIntro(); return; }
 
         // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
         var stage = ElementCompositionPreview.GetElementVisual(Stage);
@@ -216,6 +223,7 @@ public sealed partial class ConsoleView : UserControl
     internal void Handle(Pad pad, bool fromPad = true)
     {
         if (fromPad) PadUsed();
+        if (OnlyWoke(fromPad)) return;
         if (_start is not null)
         {
             if (pad == Pad.B) LeaveStart();
@@ -254,6 +262,7 @@ public sealed partial class ConsoleView : UserControl
     {
         // Controllers are read directly (Services/Gamepad.cs); if Windows also sends them as keys, ignore those.
         if (e.Key is >= VirtualKey.GamepadA and <= VirtualKey.GamepadRightThumbstickLeft) { e.Handled = true; return; }
+        if (KeyOnlyWoke(e)) { e.Handled = true; return; }
         Pad? pad = e.Key switch
         {
             VirtualKey.Up => Pad.Up,
@@ -289,7 +298,7 @@ public sealed partial class ConsoleView : UserControl
     private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_start is not null || _askOpen || _menuOpen || _overlays.Count > 0 || char.IsControl(e.Character)) return;
+        if (_wakeKey || _start is not null || _askOpen || _menuOpen || _overlays.Count > 0 || char.IsControl(e.Character)) return;
         if (e.Character == ' ' && !(_searching && (_keysOpen || _query.Length > 0))) return; // Space pressed a thing
         if (!_searching) OpenSearch(showKeys: false);
         TypeKey(e.Character.ToString());
@@ -443,6 +452,7 @@ public sealed partial class ConsoleView : UserControl
     private void ShowPointer()
     {
         _padInUse = false;
+        if (_idle) OnlyWoke(fromPad: false); // the mouse was really moved
         if (_cursorHidden) SetPointer(visible: true);
     }
 
@@ -459,7 +469,7 @@ public sealed partial class ConsoleView : UserControl
         if (TestKeys || moved)
             NotePointer($"console: pointer {(visible ? "shown" : "hidden")}, count was {before}{(moved ? " (moved by something else)" : "")}");
         if (visible) _pointerWatch?.Stop();
-        else if (_padInUse) WatchPointer(); // also when the window comes back to the front with the controller in use
+        else if (_padInUse || _idle) WatchPointer(); // also when the window comes back to the front with the controller in use
     }
 
     /// <summary>Sets this thread's show count to exactly shown (0) or hidden (-1), and the image to match at once
@@ -491,7 +501,7 @@ public sealed partial class ConsoleView : UserControl
     /// times say what was under it, so a pointer that keeps coming back can be traced.</summary>
     private void CheckPointer()
     {
-        if (!_cursorHidden || !_padInUse || (!_windowActive && _start is null) || Visibility != Visibility.Visible)
+        if (!_cursorHidden || !(_padInUse || _idle) || (!_windowActive && _start is null) || Visibility != Visibility.Visible)
         {
             _pointerWatch?.Stop();
             return;
@@ -550,8 +560,9 @@ public sealed partial class ConsoleView : UserControl
 
     private void PointerSeen(PointerRoutedEventArgs e)
     {
-        if (!_cursorHidden) return;
         var p = e.GetCurrentPoint(null).Position;
+        MouseMoved(p);
+        if (!_cursorHidden) return;
         if (_hiddenAt is not { } from) { _hiddenAt = p; return; }
         if (Math.Abs(p.X - from.X) + Math.Abs(p.Y - from.Y) > MoveToShow) ShowPointer();
     }
@@ -754,6 +765,7 @@ public sealed partial class ConsoleView : UserControl
         Clock.Text = TimeText(now);
         MenuClock.Text = Clock.Text;
         MenuDate.Text = now.ToString("dddd d MMMM", System.Globalization.CultureInfo.CurrentCulture);
+        ShowIdleTime(now);
     }
 
     /// <summary>The time the way Windows shows it here, without the dots some languages put in am and pm.</summary>

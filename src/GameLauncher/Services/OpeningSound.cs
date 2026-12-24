@@ -1,8 +1,10 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Media.Core;
-using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
+using Windows.Storage.Streams;
 
 namespace GameLauncher.Services;
 
@@ -17,7 +19,7 @@ namespace GameLauncher.Services;
 internal static class OpeningSound
 {
     private const int Rate = AmbientTheme.Rate;
-    private const double Seconds = 4.4;
+    private const double Length = 4.4;
     private const float Level = 2.2f;
 
     /// <summary>For tests: plays as usual at no volume.</summary>
@@ -52,7 +54,7 @@ internal static class OpeningSound
     /// <summary>All of it, 16 bit stereo, left and right in turn. A few hundredths of a second of work.</summary>
     internal static short[] Make()
     {
-        var frames = (int)(Seconds * Rate);
+        var frames = (int)(Length * Rate);
         var left = new float[frames];
         var right = new float[frames];
         var send = new float[frames];
@@ -107,30 +109,46 @@ internal static class OpeningSound
 
     private static readonly Lock Gate = new();
     private static MediaPlayer? _player;
-    private static long _began;
-    private static bool _stopped;
+    private static long _asked;            // when the picture began, 0 before that
+    private static bool _ready, _stopped;
 
-    /// <summary>Plays it, in step with an opening that began <paramref name="ago"/> ms ago when it is ready: making it and
-    /// waking Windows' media player happen off the UI thread, and what the picture is already past is left out.</summary>
-    public static void Play()
+    /// <summary>Makes it and wakes Windows' media player, off the UI thread, so it is ready when the picture is.</summary>
+    public static void Prepare()
     {
-        lock (Gate) (_stopped, _began) = (false, Environment.TickCount64);
-        Task.Run(Start);
+        lock (Gate) (_asked, _ready, _stopped) = (0, false, false);
+        Task.Run(OpenAsync);
     }
 
-    private static void Start()
+    /// <summary>The picture has begun. If the sound isn't ready yet, it joins in where the picture is then.</summary>
+    public static void Play()
     {
+        lock (Gate)
+        {
+            _asked = Environment.TickCount64;
+            if (!_ready || _stopped) return;
+        }
+        Begin();
+    }
+
+    private static async Task OpenAsync()
+    {
+        var clock = Stopwatch.StartNew();
         try
         {
-            var samples = Make();
-            var made = Environment.TickCount64 - _began;
-            var player = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.GameMedia, Volume = Muted ? 0 : 1 };
+            var file = new InMemoryRandomAccessStream();
+            await file.WriteAsync(Wave(Make()).AsBuffer());
+            var made = clock.ElapsedMilliseconds;
+            var player = new MediaPlayer { AutoPlay = false, AudioCategory = MediaPlayerAudioCategory.GameMedia, Volume = 0 };
             player.CommandManager.IsEnabled = false; // not in Windows' media controls
             player.MediaOpened += (_, _) =>
             {
-                lock (Gate) if (_stopped) return;
-                try { player.Play(); } catch (COMException) { }
-                App.Note($"console: opening sound after {Environment.TickCount64 - _began} ms (made in {made} ms)");
+                App.Note($"console: opening sound ready in {clock.ElapsedMilliseconds} ms (made in {made} ms)");
+                lock (Gate)
+                {
+                    _ready = true;
+                    if (_asked == 0 || _stopped) return;
+                }
+                Begin();
             };
             player.MediaEnded += (_, _) => Close(player);
             player.MediaFailed += (_, e) =>
@@ -143,7 +161,7 @@ internal static class OpeningSound
                 if (_stopped) { player.Dispose(); return; }
                 _player = player;
             }
-            player.Source = MediaSource.CreateFromMediaStreamSource(Stream(samples));
+            player.Source = MediaSource.CreateFromStream(file, "audio/wav");
         }
         catch (Exception e) when (e is COMException or InvalidOperationException)
         {
@@ -151,33 +169,24 @@ internal static class OpeningSound
         }
     }
 
-    /// <summary>The samples, a twentieth of a second at a time. The first ones leave out what the picture is already past.</summary>
-    private static MediaStreamSource Stream(short[] samples)
+    private static async void Begin()
     {
-        const int piece = Rate / 20 * 2;
-        var source = new MediaStreamSource(new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(Rate, 2, 16)))
+        if (_player is not { } player) return;
+        try
         {
-            CanSeek = false,
-            BufferTime = TimeSpan.FromMilliseconds(150),
-        };
-        int at = -1, sent = 0;
-        source.Starting += (_, e) => e.Request.SetActualStartPosition(TimeSpan.Zero);
-        source.SampleRequested += (_, e) =>
-        {
-            if (at < 0) at = Math.Min(samples.Length, (int)((Environment.TickCount64 - _began) * Rate / 1000) * 2);
-            var count = Math.Min(piece, samples.Length - at);
-            if (count <= 0) return; // no sample: that was the end
-            var bytes = new byte[count * 2];
-            var part = MemoryMarshal.Cast<byte, short>(bytes.AsSpan());
-            samples.AsSpan(at, count).CopyTo(part);
-            if (sent == 0) // cut into: a quick fade in instead of a click
-                for (var i = 0; i < part.Length; i++) part[i] = (short)(part[i] * ((float)i / part.Length));
-            var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks(sent / 2 * TimeSpan.TicksPerSecond / Rate));
-            sample.Duration = TimeSpan.FromTicks(count / 2 * TimeSpan.TicksPerSecond / Rate);
-            (at, sent) = (at + count, sent + count);
-            e.Request.Sample = sample;
-        };
-        return source;
+            var late = Environment.TickCount64 - _asked;
+            if (late >= Length * 1000 / 2) { Close(player); return; } // the opening is all but over
+            if (late > 80) player.PlaybackSession.Position = TimeSpan.FromMilliseconds(late);
+            player.Play();
+            App.Note($"console: opening sound {late} ms after the picture");
+            // Up in a moment rather than at once, so joining in halfway doesn't click.
+            for (var i = 1; i <= 5 && !Muted && !_stopped; i++)
+            {
+                player.Volume = i / 5.0;
+                await Task.Delay(12);
+            }
+        }
+        catch (Exception e) when (e is COMException or ObjectDisposedException) { }
     }
 
     /// <summary>The opening was skipped, or the window went behind another: out, quickly but without a click.</summary>
@@ -222,5 +231,17 @@ internal static class OpeningSound
             }
             catch (Exception e) when (e is COMException or ObjectDisposedException) { }
         });
+    }
+
+    private static byte[] Wave(short[] stereo)
+    {
+        var bytes = new byte[44 + stereo.Length * 2];
+        void Text(int at, string s) { for (var i = 0; i < s.Length; i++) bytes[at + i] = (byte)s[i]; }
+        void Int(int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), v);
+        void Short(int at, short v) => BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(at), v);
+        Text(0, "RIFF"); Int(4, bytes.Length - 8); Text(8, "WAVEfmt "); Int(16, 16); Short(20, 1); Short(22, 2);
+        Int(24, Rate); Int(28, Rate * 4); Short(32, 4); Short(34, 16); Text(36, "data"); Int(40, stereo.Length * 2);
+        MemoryMarshal.AsBytes(stereo.AsSpan()).CopyTo(bytes.AsSpan(44));
+        return bytes;
     }
 }
