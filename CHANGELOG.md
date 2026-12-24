@@ -4,6 +4,15 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Starting a game in console mode looks like it does on a console. The row clears away, the game's picture and logo fill the screen with a small ring under them, and the game comes up out of black once it really draws. The windows in between (Steam's, the taskbar, the game's own empty first one) stay behind the picture. If a store asks something, or the game has a launcher of its own, that shows over the picture so you can answer it. Press B to go back to the row.
+
+### Changed
+
+- Steam games started from console mode no longer open Steam's "Launching" window (games you added to Steam yourself still do, behind the picture).
+- While a game is starting in console mode, pressing A again no longer starts it a second time.
+
 ## [1.5.1] - 2026-12-24
 
 ### Fixed

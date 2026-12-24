@@ -17,7 +17,10 @@ internal interface IConsoleHost
 {
     /// <summary>The games to show (none hidden), most recently played first.</summary>
     IReadOnlyList<Game> ConsoleGames { get; }
-    void PlayFromConsole(Game game);
+    /// <summary>Starts a game. Null once it was asked for, else why it could not be (the message is on screen).</summary>
+    Task<string?> PlayFromConsole(Game game);
+    /// <summary>The launcher's window.</summary>
+    nint Window { get; }
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
     bool ConsoleTurbo { get; set; }
     void LeaveConsole();
@@ -37,7 +40,8 @@ internal interface IConsoleHost
 ///   sleep, restart and shut down (those three ask first).
 /// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
 /// keys or the mouse, with a soft click for each move (Services/UiSound.cs). The parts live in
-/// ConsoleView.Home.cs, ConsoleView.Library.cs and ConsoleView.Menu.cs.
+/// ConsoleView.Home.cs, ConsoleView.Library.cs, ConsoleView.Menu.cs and ConsoleView.Starting.cs (from Play until the
+/// game is on screen).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
 {
@@ -67,7 +71,6 @@ public sealed partial class ConsoleView : UserControl
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
-        Starting.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
         LibraryShade.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
         InfoLogo.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
     }
@@ -123,6 +126,7 @@ public sealed partial class ConsoleView : UserControl
     internal async Task LeaveAsync()
     {
         StopClock();
+        _start?.Stop();
         Sleep(0.16);
         _padInUse = false;
         SetPointer(visible: true);
@@ -133,6 +137,8 @@ public sealed partial class ConsoleView : UserControl
         stage.StartAnimation("Opacity", fade);
         await Task.Delay(170);
         Visibility = Visibility.Collapsed;
+        _start = null;
+        HideStart(instant: true);
     }
 
     private bool _windowActive = true;
@@ -141,9 +147,15 @@ public sealed partial class ConsoleView : UserControl
     internal void WindowActive(bool active)
     {
         _windowActive = active;
+        if (_start is not null)
+        {
+            // The store's windows and the game take the front and give it back while the game starts: the loading screen
+            // just carries on over them.
+            if (active) Focus(FocusState.Programmatic); // for B
+            return;
+        }
         if (!active)
         {
-            HideStarting();
             SetPointer(visible: true); // over other apps' windows it is theirs anyway; this keeps it safe
             Sleep(0.3);
             return;
@@ -161,6 +173,9 @@ public sealed partial class ConsoleView : UserControl
         Wake();
     }
 
+    /// <summary>The game that was started closed (maybe before it was ever on screen).</summary>
+    internal void GameClosed() => _start?.Stop();
+
     /// <summary>The library changed under console mode (a scan finished, art arrived, a game was played).</summary>
     internal void GamesChanged()
     {
@@ -176,7 +191,7 @@ public sealed partial class ConsoleView : UserControl
     private void FitDesign()
     {
         if (ActualHeight <= 0) return;
-        Design.Width = Math.Max(1440, Math.Round(1080 * ActualWidth / ActualHeight));
+        Design.Width = StartDesign.Width = Math.Max(1440, Math.Round(1080 * ActualWidth / ActualHeight));
         FitLibrary();
     }
 
@@ -186,6 +201,11 @@ public sealed partial class ConsoleView : UserControl
     internal void Handle(Pad pad, bool fromPad = true)
     {
         if (fromPad) PadUsed();
+        if (_start is not null)
+        {
+            if (pad == Pad.B) LeaveStart();
+            return;
+        }
         if (_askOpen) { AskInput(pad); return; }
         if (_menuOpen) { MenuInput(pad); return; }
         if (pad == Pad.Menu && !_keysOpen) { OpenMenu(); return; } // on the keyboard, Menu is Done
@@ -238,7 +258,7 @@ public sealed partial class ConsoleView : UserControl
             VirtualKey.F6 when TestKeys => Pad.RT,
             _ => null,
         };
-        if (e.Key == VirtualKey.Back && _searching) { TypeKey("\b"); e.Handled = true; return; }
+        if (e.Key == VirtualKey.Back && _searching && _start is null) { TypeKey("\b"); e.Handled = true; return; }
         if (pad is { } p)
         {
             Handle(p, fromPad: TestKeys); // for tests, the keys stand in for the controller
@@ -252,7 +272,7 @@ public sealed partial class ConsoleView : UserControl
     private void OnCharacterReceived(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_askOpen || _menuOpen || char.IsControl(e.Character)) return;
+        if (_start is not null || _askOpen || _menuOpen || char.IsControl(e.Character)) return;
         if (e.Character == ' ' && !(_searching && (_keysOpen || _query.Length > 0))) return; // Space pressed a thing
         if (!_searching) OpenSearch(showKeys: false);
         TypeKey(e.Character.ToString());
@@ -451,7 +471,7 @@ public sealed partial class ConsoleView : UserControl
     /// times say what was under it, so a pointer that keeps coming back can be traced.</summary>
     private void CheckPointer()
     {
-        if (!_cursorHidden || !_padInUse || !_windowActive || Visibility != Visibility.Visible)
+        if (!_cursorHidden || !_padInUse || (!_windowActive && _start is null) || Visibility != Visibility.Visible)
         {
             _pointerWatch?.Stop();
             return;

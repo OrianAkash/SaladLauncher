@@ -60,9 +60,31 @@ internal static unsafe partial class FrameCounter
 
     public static bool Running => _session != 0;
 
+    private static readonly Lock UseGate = new();
+    private static int _users;
+
+    /// <summary>Counts for as long as anyone needs it: the FPS counter, and the loading screen of a game that is starting
+    /// (GameStart). Each <see cref="Use"/> that returns 0 is given back with <see cref="Done"/>. Returns what
+    /// <see cref="Start"/> does.</summary>
+    public static int Use()
+    {
+        lock (UseGate)
+        {
+            var error = Start();
+            if (error == 0) _users++;
+            return error;
+        }
+    }
+
+    public static void Done()
+    {
+        lock (UseGate)
+            if (--_users == 0) Stop();
+    }
+
     /// <summary>Starts counting. Returns 0, or the Windows error (5 = access denied: not admin, not a Performance
     /// Log User).</summary>
-    public static int Start()
+    private static int Start()
     {
         if (Running) return 0;
         _name = SessionPrefix + Environment.ProcessId;
@@ -118,7 +140,7 @@ internal static unsafe partial class FrameCounter
     private static void Read(ulong trace) => ProcessTrace(&trace, 1, null, null);
 
     /// <summary>Stops counting and forgets every count. Quick: the session stops, and its reader thread ends with it.</summary>
-    public static void Stop()
+    private static void Stop()
     {
         StopSession();
         if (_trace != 0)
@@ -129,6 +151,18 @@ internal static unsafe partial class FrameCounter
         _reader?.Join(1000);
         _reader = null;
         lock (Gate) ByProcess.Clear();
+    }
+
+    /// <summary>Has the frames counted so far handed over now, instead of within a fifth of a second.</summary>
+    public static void Flush()
+    {
+        lock (UseGate)
+        {
+            if (_session == 0) return;
+            var props = NewProperties(out _);
+            ControlTraceW(_session, null, props, EventTraceControlFlush);
+            NativeMemory.Free(props);
+        }
     }
 
     private static void StopSession()
@@ -301,7 +335,7 @@ internal static unsafe partial class FrameCounter
     private const int ErrorAlreadyExists = 183;
     private const uint WnodeFlagTracedGuid = 0x00020000;
     private const uint EventTraceRealTimeMode = 0x00000100, EventTraceUseMsFlushTimer = 0x00000010;
-    private const uint EventTraceControlStop = 1;
+    private const uint EventTraceControlStop = 1, EventTraceControlFlush = 3;
     private const uint EventControlCodeEnableProvider = 1;
     private const byte TraceLevelVerbose = 5;
     private const uint EventFilterTypeEventId = 0x80000200;

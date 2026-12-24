@@ -92,6 +92,13 @@ public static unsafe partial class FrameRate
     /// Performance Log Users (as of this sign in). A few microseconds.</summary>
     public static bool HasAccess() => InGroup(PerformanceLogUsers) || InGroup(Administrators);
 
+    /// <summary>Whether frames can be counted for something else than the counter itself (a game that is starting): Windows
+    /// allows it, and the counter was turned on at some point, so nothing is counted for anyone who never asked.</summary>
+    public static bool CanCount => HasAccess() && File.Exists(SettingsFile);
+
+    /// <summary>Console mode's loading screen is in front of the game: no counter over it, and no frames that count.</summary>
+    internal static volatile bool Covered;
+
     public enum Access { Granted, SignOutNeeded, Declined, Failed }
 
     /// <summary>
@@ -265,7 +272,7 @@ public static unsafe partial class FrameRate
     /// <summary>The FPS counter's thread: the counting session, the overlay window and a tick twice a second.</summary>
     private static void Run()
     {
-        var error = FrameCounter.Start();
+        var error = FrameCounter.Use();
         if (error != 0)
         {
             App.Note($"fps: could not start counting (error {error})");
@@ -291,7 +298,7 @@ public static unsafe partial class FrameRate
             lock (Gate) { _window = 0; _thread = null; Games.Clear(); }
             _overlay?.Dispose();
             _overlay = null;
-            FrameCounter.Stop();
+            FrameCounter.Done();
             _rates.Clear();
             _shownPid = 0;
             App.Note("fps: stopped");
@@ -380,7 +387,7 @@ public static unsafe partial class FrameRate
     {
         var settings = Settings;
         var front = GetForegroundWindow();
-        if (front == 0 || IsIconic(front) || _overlay is null) // turned off: the game isn't followed any more (StopUnwanted)
+        if (front == 0 || IsIconic(front) || Covered || _overlay is null) // turned off: the game isn't followed any more (StopUnwanted)
         {
             _overlay?.Hide();
             return;

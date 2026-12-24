@@ -701,7 +701,7 @@ public sealed partial class MainWindow : Window
         var turbo = await BeginTurboAsync(game); // first, so Windows asks for permission before the game takes the screen
         try
         {
-            GameLibrary.Launch(game);
+            GameLibrary.Launch(game, quiet: _inConsole && !quick);
             var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
             var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
             _consoleWatch?.Cancel();

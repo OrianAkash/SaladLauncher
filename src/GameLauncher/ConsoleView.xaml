@@ -54,6 +54,25 @@
             <GradientStop Offset="0.86" Color="#C708090C" />
             <GradientStop Offset="1" Color="#FF08090C" />
         </LinearGradientBrush>
+        <!-- Shade so text reads on any art: from the left, and from the bottom with a little from the top. -->
+        <LinearGradientBrush x:Key="ShadeLeft" StartPoint="0,0.5" EndPoint="1,0.5">
+            <GradientStop Offset="0" Color="#C2000000" />
+            <GradientStop Offset="0.18" Color="#A6000000" />
+            <GradientStop Offset="0.36" Color="#6B000000" />
+            <GradientStop Offset="0.52" Color="#2E000000" />
+            <GradientStop Offset="0.68" Color="#0A000000" />
+            <GradientStop Offset="0.8" Color="#00000000" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ShadeTall" StartPoint="0.5,0" EndPoint="0.5,1">
+            <GradientStop Offset="0" Color="#80000000" />
+            <GradientStop Offset="0.1" Color="#4D000000" />
+            <GradientStop Offset="0.24" Color="#14000000" />
+            <GradientStop Offset="0.4" Color="#00000000" />
+            <GradientStop Offset="0.55" Color="#00000000" />
+            <GradientStop Offset="0.72" Color="#3D000000" />
+            <GradientStop Offset="0.86" Color="#8C000000" />
+            <GradientStop Offset="1" Color="#C7000000" />
+        </LinearGradientBrush>
     </UserControl.Resources>
 
     <Grid x:Name="Stage" Background="#FF08090C">
@@ -72,32 +91,8 @@
         </Grid>
         <!-- Shade so text reads on any art: from the left (where the game's name sits), from the bottom, and a
              little from the top (the bar). Eased stops, so no gradient edge ever shows. -->
-        <Rectangle IsHitTestVisible="False">
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                    <GradientStop Offset="0" Color="#C2000000" />
-                    <GradientStop Offset="0.18" Color="#A6000000" />
-                    <GradientStop Offset="0.36" Color="#6B000000" />
-                    <GradientStop Offset="0.52" Color="#2E000000" />
-                    <GradientStop Offset="0.68" Color="#0A000000" />
-                    <GradientStop Offset="0.8" Color="#00000000" />
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
-        <Rectangle IsHitTestVisible="False">
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                    <GradientStop Offset="0" Color="#80000000" />
-                    <GradientStop Offset="0.1" Color="#4D000000" />
-                    <GradientStop Offset="0.24" Color="#14000000" />
-                    <GradientStop Offset="0.4" Color="#00000000" />
-                    <GradientStop Offset="0.55" Color="#00000000" />
-                    <GradientStop Offset="0.72" Color="#3D000000" />
-                    <GradientStop Offset="0.86" Color="#8C000000" />
-                    <GradientStop Offset="1" Color="#C7000000" />
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
+        <Rectangle Fill="{StaticResource ShadeLeft}" IsHitTestVisible="False" />
+        <Rectangle Fill="{StaticResource ShadeTall}" IsHitTestVisible="False" />
         <!-- The focused game's colors pooled in the shade, strongest at the bottom left under its name, so the dark
              around the text is that game's dark (ConsoleView.Home.cs) -->
         <Grid x:Name="WashLayer" IsHitTestVisible="False" />
@@ -240,15 +235,6 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Starting a game: says it heard you until the game takes the screen -->
-                <Border x:Name="Starting" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,64" Padding="26,16,30,16"
-                        CornerRadius="30" Background="#E6181A20" BorderBrush="#26FFFFFF" BorderThickness="1" Opacity="0" IsHitTestVisible="False">
-                    <StackPanel Orientation="Horizontal" Spacing="16">
-                        <ProgressRing x:Name="StartingRing" Width="24" Height="24" IsActive="False" Foreground="White" />
-                        <TextBlock x:Name="StartingText" FontSize="22" Foreground="White" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
-                    </StackPanel>
-                </Border>
-
                 <!-- ================= On screen keyboard (search) ================= -->
                 <Border x:Name="Keyboard" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,40" Padding="26"
                         CornerRadius="34" BorderThickness="1" BorderBrush="#24FFFFFF" Visibility="Collapsed">
@@ -299,5 +285,36 @@
                 </Grid>
             </Grid>
         </Viewbox>
+
+        <!-- ================= Starting a game ================= -->
+        <!-- Over all of it from Play until the game is on screen: its picture, its logo and a small ring, then black
+             (ConsoleView.Starting.cs) -->
+        <Grid x:Name="StartLayer" Background="#FF08090C" Visibility="Collapsed">
+            <Grid x:Name="StartFrame" VerticalAlignment="Top">
+                <Image x:Name="StartArt" Stretch="Uniform" ImageOpened="StartArt_ImageOpened" />
+                <Rectangle Fill="{StaticResource ArtFade}" />
+            </Grid>
+            <!-- Lighter than on the home screen, now that there is only the logo to read: the picture comes up a little -->
+            <Rectangle Fill="{StaticResource ShadeLeft}" Opacity="0.6" />
+            <Rectangle Fill="{StaticResource ShadeTall}" Opacity="0.6" />
+            <Grid x:Name="StartWash" />
+            <Viewbox Stretch="Uniform">
+                <Grid x:Name="StartDesign" Width="1920" Height="1080">
+                    <Grid x:Name="StartMark" Height="200" Margin="96,0,0,176" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                        <Image x:Name="StartLogo" MaxWidth="620" MaxHeight="200" Stretch="Uniform" HorizontalAlignment="Left"
+                               VerticalAlignment="Bottom" ImageFailed="StartLogo_ImageFailed" />
+                        <TextBlock x:Name="StartTitle" FontFamily="Bahnschrift" FontSize="84" FontWeight="SemiBold" FontStretch="Condensed"
+                                   LineHeight="80" LineStackingStrategy="BlockLineHeight" MaxLines="2" TextWrapping="Wrap"
+                                   VerticalAlignment="Bottom" Foreground="White" IsTextScaleFactorEnabled="False" MaxWidth="1000" />
+                    </Grid>
+                    <StackPanel x:Name="StartRow" Orientation="Horizontal" Spacing="18" Height="34" Margin="96,0,0,104"
+                                HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                        <ProgressRing x:Name="StartRing" Width="34" Height="34" IsActive="False" Foreground="White" />
+                        <TextBlock x:Name="StartNote" FontSize="24" Foreground="White" VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
+                    </StackPanel>
+                </Grid>
+            </Viewbox>
+            <Rectangle x:Name="StartBlack" Fill="Black" />
+        </Grid>
     </Grid>
 </UserControl>

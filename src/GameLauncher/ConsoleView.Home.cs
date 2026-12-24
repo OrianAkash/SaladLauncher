@@ -262,40 +262,6 @@ public sealed partial class ConsoleView
         ActivateShelf();
     }
 
-    /// <summary>Starts a game: the button gives, a small chime, and a note at the bottom until the game is up.</summary>
-    private void Play(Game game, UIElement? pressed = null)
-    {
-        Pulse(pressed ?? PlayButton);
-        UiSound.Play(UiSound.Kind.Launch);
-        Sleep(0.9); // the music bows out under the chime
-        ShowStarting(game);
-        _shelfStale = true;
-        _host.PlayFromConsole(game);
-    }
-
-    // ---------- Starting ----------
-
-    private int _startingTicket;
-
-    private async void ShowStarting(Game game)
-    {
-        var ticket = ++_startingTicket;
-        StartingText.Text = $"Starting {game.Name}";
-        StartingRing.IsActive = true;
-        Starting.Opacity = 1;
-        await Task.Delay(TimeSpan.FromSeconds(25)); // the game normally takes the screen long before this
-        if (ticket != _startingTicket) return;
-        HideStarting();
-        if (_windowActive) Wake(); // the game never took the screen
-    }
-
-    private void HideStarting()
-    {
-        _startingTicket++;
-        Starting.Opacity = 0;
-        StartingRing.IsActive = false;
-    }
-
     // ---------- The focused game: name, Play, art and colors ----------
 
     private void ShowFocusedGame(bool immediate)
@@ -536,6 +502,7 @@ public sealed partial class ConsoleView
     {
         Fit(ArtA);
         Fit(ArtB);
+        if (_start is not null) FitStart();
     }
 
     private async void Reveal(Image image)
@@ -571,16 +538,17 @@ public sealed partial class ConsoleView
     /// as the screen, fills it, and only its lowest part is shaded, so the picture still leads; a scene with black
     /// film bars is enlarged until they are off the screen. Returns the art's height on screen.
     /// </summary>
-    private double Fit(Image image)
+    private double Fit(Image image) =>
+        FitPicture(image, FrameOf(image), KindOf(image) == Kind.Scene, ReferenceEquals(image, ArtA) ? _barsA : _barsB);
+
+    private double FitPicture(Image image, Grid frame, bool scene, float sceneBars)
     {
         double width = ArtLayer.ActualWidth, height = ArtLayer.ActualHeight;
         if (image.Source is not BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } bitmap || width <= 0 || height <= 0)
             return height;
-        var frame = FrameOf(image);
-        var scene = KindOf(image) == Kind.Scene;
         var wide = !scene && bitmap.PixelWidth * height >= bitmap.PixelHeight * width * 1.15; // a screen shaped picture fills
         image.Stretch = wide ? Stretch.Uniform : Stretch.UniformToFill;
-        var bars = scene ? (ReferenceEquals(image, ArtA) ? _barsA : _barsB) : 0;
+        var bars = scene ? sceneBars : 0;
         double w = bitmap.PixelWidth, h = bitmap.PixelHeight;
         var zoom = bars > 0 ? Math.Max(width / w, height / (h * (1 - 2 * bars))) / Math.Max(width / w, height / h) : 1;
         if (zoom > 1.001)

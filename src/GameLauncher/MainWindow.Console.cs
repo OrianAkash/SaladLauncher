@@ -171,11 +171,13 @@ public sealed partial class MainWindow : IConsoleHost
 
     private int _consolePlays;
 
-    public void PlayFromConsole(Game game)
+    public Task<string?> PlayFromConsole(Game game)
     {
         _consolePlays++;
-        Launch(game);
+        return LaunchAsync(game);
     }
+
+    nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
     /// <summary>Called when the library changes (a scan, a game played) so console mode can follow.</summary>
     private void ConsoleGamesChanged()
@@ -202,6 +204,7 @@ public sealed partial class MainWindow : IConsoleHost
     private async void ConsoleGameClosed()
     {
         if (!_inConsole) return;
+        _console?.GameClosed();
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var plays = _consolePlays;
         AppWindow.Show(true);

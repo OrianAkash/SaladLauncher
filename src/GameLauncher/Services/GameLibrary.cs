@@ -215,9 +215,13 @@ public static class GameLibrary
              .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
              .ToList();
 
-    public static void Launch(Game game)
+    /// <param name="quiet">From console mode, which shows its own loading screen: Steam is asked with the link that doesn't
+    /// open its "Launching" window. Only for games Steam sells: whether that link takes a game added to Steam by hand
+    /// (their ids are longer) isn't known, so those keep the usual one.</param>
+    public static void Launch(Game game, bool quiet = false)
     {
-        var psi = new ProcessStartInfo(game.LaunchTarget) { UseShellExecute = true };
+        var target = quiet && SteamId(game) is { } id and <= uint.MaxValue ? $"steam://run/{id}" : game.LaunchTarget;
+        var psi = new ProcessStartInfo(target) { UseShellExecute = true };
         psi.Arguments = string.Join(' ', new[] { game.Arguments, game.UserArguments }.Where(a => !string.IsNullOrWhiteSpace(a)));
         if (!string.IsNullOrEmpty(game.WorkingDirectory) && Directory.Exists(game.WorkingDirectory))
             psi.WorkingDirectory = game.WorkingDirectory;

@@ -1,0 +1,591 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace GameLauncher.Services;
+
+/// <summary>
+/// Follows a game from Play in console mode until it is really on screen, so the loading screen (ConsoleView.Starting.cs)
+/// can stay in front of everything in between, the way a console starts a game.
+///
+/// While it covers, the launcher's window is always on top, so a store's small windows and the game's own first empty
+/// ones open behind it. Some games put themselves on top as well, so what lies above the launcher is looked at all the
+/// time (every few ms, a handful of cheap calls), not only when Windows says something changed: that came too late in
+/// tests. The front itself is never held on to: the game gets it as soon as it asks.
+///
+/// - The game is there once a program from its folder (or one that such a program started) has a window that fills the
+///   screen and has shown frames (FrameCounter; without access to that, once the window has been up a moment). Then the
+///   screen goes black, the black fades away over the running game, and the launcher ends up right behind it.
+/// - It steps aside, still full screen but no longer on top, when another window keeps the front: a store asking
+///   something, an error, the game's own launcher. If the game's window opens after that, it covers again until it draws.
+/// - A game that takes the whole display for itself (exclusive full screen) gets it at once.
+/// - It gives up when nothing of the game shows up, or it is gone again.
+/// Nothing here waits for anything before the game is started, and the game itself is never touched.
+/// </summary>
+internal sealed unsafe partial class GameStart
+{
+    /// <summary>How it ended. Playing: the game is in front and the launcher right behind it.</summary>
+    public enum End { Playing, NeverStarted, Closed, TooSlow, Stopped }
+
+    private const int KeepMs = 5, LookMs = 80, DrawingMs = 30, ProcessMs = 250, AsideMs = 100;
+    private const int BlackMs = 200, FadeMs = 260; // the screen to black, then the black away from the game
+
+    private const int Patience = 1500;        // a window that keeps the front this long wants something
+    private const int SwitchPatience = 700;   // one that was open before: the user went to it
+    private const int LaunchingPatience = 15_000; // Steam's "Launching" note, which closes by itself after about 3 s
+    private const int WaitingPatience = 2500; // a store's or the game's window that is up without the front
+    private const int DrawnAnyway = 8000;     // a full screen window without any frame counted: show it all the same
+    private const int NothingAfter = 45_000, GoneAfter = 10_000, CoverAtMost = 75_000, AsideAtMost = 180_000;
+
+    private readonly nint _window;
+    private readonly string _name;
+    private readonly string? _folder;
+    private readonly Action _black;
+    private readonly Action<bool> _aside;
+    private readonly Action<End> _over;
+    private readonly long _began = Environment.TickCount64;
+    private readonly HashSet<nint> _windowsBefore;
+    private volatile bool _stop;
+    private bool _covering, _counting;
+
+    // What runs: every program seen, the ones that were there before, and the game's.
+    private readonly Dictionary<int, string> _paths = [];
+    private readonly HashSet<int> _before = [], _game = [], _family = []; // the family: also the game's programs that are gone
+    private bool _gameSeen;
+
+    // The game's full screen window, once there is one.
+    private nint _big;
+    private long _bigSince, _bigFrames;
+
+    // The other window in front, or waiting behind.
+    private (int Pid, bool Launching) _odd;
+    private long _oddSince;
+    private readonly Dictionary<nint, long> _waiting = [];
+
+    private readonly HashSet<nint> _above = []; // windows that stay above whatever we do (Windows' own)
+    private int _raised, _burst;
+    private long _burstSince;
+    private long _coverSince, _asideSince, _quietSince;
+
+    /// <param name="window">The launcher's window, full screen.</param>
+    /// <param name="folder">The game's folder (Turbo.GameFolder), or null when it isn't known.</param>
+    /// <param name="black">The loading screen has to turn black now, in <see cref="BlackMs"/>.</param>
+    /// <param name="aside">It is no longer on top (true), or on top again.</param>
+    /// <param name="over">It ended. All three are called on this class' own thread.</param>
+    public GameStart(nint window, string name, string? folder, Action black, Action<bool> aside, Action<End> over)
+    {
+        (_window, _name, _black, _aside, _over) = (window, name, black, aside, over);
+        _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
+        _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
+    }
+
+    /// <summary>On top at once, then watched on a thread of its own.</summary>
+    public void Begin()
+    {
+        Cover();
+        new Thread(Run) { IsBackground = true, Name = "Game start", Priority = ThreadPriority.AboveNormal }.Start();
+    }
+
+    /// <summary>The loading screen was left, or the game could not be started.</summary>
+    public void Stop() => _stop = true;
+
+    private void Run()
+    {
+        var end = End.TooSlow;
+        try
+        {
+            FindPrograms();
+            _counting = FrameRate.CanCount && FrameCounter.Use() == 0;
+            Say(_counting ? "loading screen up" : "loading screen up, frames not counted");
+            end = Watch();
+        }
+        catch (Exception e) { Say($"stopped by an error: {e.Message}"); }
+        try { if (_covering) Uncover(OtherInFront()); }
+        finally
+        {
+            FrameRate.Covered = false;
+            Say($"{end switch
+            {
+                End.Playing => "on screen", End.NeverStarted => "never showed up", End.Closed => "closed again",
+                End.Stopped => "left", _ => "took too long",
+            }}, put back on top {_raised} times");
+            _over(end);
+            if (_counting) FrameCounter.Done();
+        }
+    }
+
+    private End Watch()
+    {
+        using var pause = new Pause();
+        long nextLook = 0, nextPrograms = 0;
+        _quietSince = _began;
+        while (!_stop)
+        {
+            if (_covering && !KeepOnTop()) return End.Playing;
+            var now = Environment.TickCount64;
+            if (now >= nextPrograms)
+            {
+                FindPrograms();
+                nextPrograms = now + (_covering ? ProcessMs : ProcessMs * 2);
+            }
+            if (now >= nextLook)
+            {
+                if (Look(now, pause) is { } end) return end;
+                nextLook = now + (!_covering ? AsideMs : _big != 0 ? DrawingMs : LookMs); // its first frames show without delay
+            }
+            pause.For(_covering ? KeepMs : AsideMs / 2);
+        }
+        return End.Stopped;
+    }
+
+    // ---------- What is on screen ----------
+
+    /// <summary>One look at the windows: is the game there, does something else need the screen, is it over?</summary>
+    private End? Look(long now, Pause pause)
+    {
+        var windows = OpenWindows();
+        var front = Native.InFront();
+        var frontPid = front == 0 ? 0 : PidOf(front);
+        var mine = front == 0 || frontPid == Environment.ProcessId;
+
+        // The game's window: one that fills its screen, the one in front first.
+        nint big = 0;
+        foreach (var w in windows)
+        {
+            if (!(IsGame(w.Pid) || (w.Handle == front && IsNewProgram(w.Pid))) || !FillsScreen(w)) continue;
+            if (big == 0 || w.Handle == front) big = w.Handle;
+        }
+        if (big != _big)
+        {
+            (_big, _bigSince) = (big, now);
+            _bigFrames = big == 0 ? 0 : Frames(PidOf(big), windows);
+            if (big != 0) Say($"game window ({KindOf(big)}, {Path.GetFileName(PathOf(PidOf(big)))})");
+        }
+
+        if (big != 0)
+        {
+            var pid = PidOf(big);
+            var inFront = frontPid == pid || IsGame(frontPid);
+            if (inFront && HasDisplay())
+            {
+                Say("took the whole display");
+                if (_covering) Uncover(big);
+                return End.Playing;
+            }
+            var up = now - _bigSince;
+            if (_counting) FrameCounter.Flush();
+            var frames = Frames(pid, windows) - _bigFrames;
+            var drawn = _counting ? frames >= 3 || (frames >= 1 && up >= 500) || up >= DrawnAnyway : up >= 900;
+            if (_covering && drawn && (inFront || mine))
+            {
+                Say(_counting ? $"drew {frames} frames" : "window has been up a moment");
+                Reveal(big, pause);
+                return End.Playing;
+            }
+            if (!_covering && (inFront || front == 0))
+            {
+                // Its launcher is done and the game opens: covered again until it draws, unless it already does.
+                if (drawn || DrewLately(pid)) return End.Playing;
+                Cover();
+                _aside(false);
+                Say("covered again");
+            }
+        }
+
+        // Anything else that keeps the front, or waits behind the loading screen.
+        var other = !mine && !(big != 0 && (frontPid == PidOf(big) || IsGame(frontPid))) && !IsQuiet(front) ? front : 0;
+        var launching = other != 0 && IsLaunchingNote(other, frontPid);
+        if (other == 0)
+        {
+            _odd = default;
+            if (!_covering && front == _window && now - _asideSince > 400)
+            {
+                // The question was answered, or its launcher closed: the game is still to come.
+                Cover();
+                _aside(false);
+                Say("covered again");
+            }
+        }
+        else
+        {
+            if (_odd != (frontPid, launching)) (_odd, _oddSince) = ((frontPid, launching), now);
+            _quietSince = now;
+            var patience = launching ? LaunchingPatience
+                         : _windowsBefore.Contains(other) && !Turbo.IsStoreLauncher(PathOf(frontPid)) && !IsSteam(frontPid) ? SwitchPatience
+                         : Patience;
+            if (_covering && now - _oddSince >= patience) StepAside(other);
+        }
+        if (_covering && big == 0 && WaitingWindow(windows, front, now) is var waiting and not 0) StepAside(waiting);
+
+        // Over?
+        if (_game.Count > 0) _quietSince = now;
+        if (now - _quietSince > (_gameSeen ? GoneAfter : NothingAfter)) return _gameSeen ? End.Closed : End.NeverStarted;
+        if (_covering ? now - _coverSince > CoverAtMost : now - _asideSince > AsideAtMost) return End.TooSlow;
+        return null;
+    }
+
+    /// <summary>A store's window, or a small one of the game's, that opened since and is up without having the front: it
+    /// would wait behind the loading screen for an answer nobody can give.</summary>
+    private nint WaitingWindow(List<Open> windows, nint front, long now)
+    {
+        foreach (var gone in _waiting.Keys.Where(k => !windows.Exists(w => w.Handle == k)).ToList()) _waiting.Remove(gone);
+        foreach (var w in windows)
+        {
+            if (w.Handle == front || _windowsBefore.Contains(w.Handle) || !w.Titled) continue;
+            if ((w.Style & (WsExTopmost | WsExNoActivate | WsExToolWindow)) != 0) continue; // notes that go by themselves
+            if (!IsGame(w.Pid) && !Turbo.IsStoreLauncher(PathOf(w.Pid)) && !IsSteam(w.Pid)) continue;
+            if (IsQuiet(w.Handle) || IsLaunchingNote(w.Handle, w.Pid)) continue;
+            if (!_waiting.TryGetValue(w.Handle, out var since)) _waiting[w.Handle] = now;
+            else if (now - since >= WaitingPatience) return w.Handle;
+        }
+        return 0;
+    }
+
+    /// <summary>Frames the window's program has shown, and the game's programs without a window of their own (some games
+    /// draw in a second program).</summary>
+    private long Frames(int pid, List<Open> windows)
+    {
+        if (!_counting) return 0;
+        long frames = 0;
+        foreach (var p in _game.Append(pid).Distinct())
+            if (p == pid || !windows.Exists(w => w.Pid == p)) frames += FrameCounter.For(p)?.Count.Frames ?? 0;
+        return frames;
+    }
+
+    private bool DrewLately(int pid) =>
+        _counting && FrameCounter.For(pid) is { } c && Stopwatch.GetTimestamp() - c.Count.At < Stopwatch.Frequency;
+
+    /// <summary>One of the game's programs: not a store's launcher it started (Rockstar's, say), which is a window to
+    /// step aside for.</summary>
+    private bool IsGame(int pid) => _game.Contains(pid) && !Turbo.IsStoreLauncher(PathOf(pid));
+
+    /// <summary>A program that started after Play, outside the game's folder: the game itself where the folder isn't known
+    /// or isn't where it runs (Xbox games).</summary>
+    private bool IsNewProgram(int pid) =>
+        !_before.Contains(pid) && PathOf(pid) is { Length: > 0 } path && !Turbo.IsStoreLauncher(path) && !IsSteam(pid)
+        && !path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSteam(int pid) =>
+        Path.GetFileName(PathOf(pid)) is var file
+        && (file.Equals("steam.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("steamwebhelper.exe", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Steam's note that it is launching the game: by its name, or in another language by its shape (600 by 286).</summary>
+    private bool IsLaunchingNote(nint window, int pid)
+    {
+        if (!IsSteam(pid)) return false;
+        if (TitleOf(window).StartsWith("Launching", StringComparison.OrdinalIgnoreCase)) return true;
+        GetWindowRect(window, out var r);
+        double width = r.Right - r.Left, height = r.Bottom - r.Top;
+        return height is > 200 and < 900 && Math.Abs(width / height - 600 / 286.0) < 0.03;
+    }
+
+    /// <summary>Windows that never need the screen: the desktop, the taskbar, and a game engine's splash picture.</summary>
+    private static bool IsQuiet(nint window) =>
+        KindOf(window) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "SplashScreenClass";
+
+    private static bool FillsScreen(Open w)
+    {
+        var monitor = new MonitorInfo { Size = (uint)sizeof(MonitorInfo) };
+        if (!GetMonitorInfoW(MonitorFromWindow(w.Handle, 2 /* nearest */), ref monitor)) return false;
+        var m = monitor.Area;
+        long width = Math.Min(w.Area.Right, m.Right) - Math.Max(w.Area.Left, m.Left),
+             height = Math.Min(w.Area.Bottom, m.Bottom) - Math.Max(w.Area.Top, m.Top);
+        return width >= (m.Right - m.Left) * 0.85 && height >= (m.Bottom - m.Top) * 0.85;
+    }
+
+    /// <summary>A program has the display for itself (Direct3D exclusive full screen).</summary>
+    private static bool HasDisplay() => SHQueryUserNotificationState(out var state) == 0 && state == 3;
+
+    // ---------- Programs ----------
+
+    /// <summary>Which programs run, and which of them are the game's: in its folder, or started by one that is.</summary>
+    private void FindPrograms()
+    {
+        var first = _paths.Count == 0;
+        var ids = Native.ProcessIds();
+        var running = ids.ToHashSet();
+        foreach (var gone in _paths.Keys.Where(p => !running.Contains(p)).ToList())
+        {
+            _paths.Remove(gone);
+            _before.Remove(gone);
+        }
+        var fresh = ids.Where(p => !_paths.ContainsKey(p)).ToList();
+        foreach (var pid in fresh)
+        {
+            var path = _paths[pid] = Native.ProcessPath(pid) ?? "";
+            if (first) _before.Add(pid);
+            if (_folder is not null && pid != Environment.ProcessId && path.StartsWith(_folder, StringComparison.OrdinalIgnoreCase)) _family.Add(pid);
+        }
+        if (!first && fresh.Count > 0 && _family.Count > 0)
+        {
+            var parents = OtherApps.Parents();
+            // Until no more are found: a program and the one that started it can both be new. One that handed over and
+            // closed still counts for what it started.
+            while (fresh.RemoveAll(p => parents.TryGetValue(p, out var parent) && _family.Contains(parent) && _family.Add(p)) > 0) { }
+        }
+        _game.Clear();
+        _game.UnionWith(_family.Where(running.Contains));
+        if (_game.Count > 0 && !_gameSeen)
+        {
+            _gameSeen = true;
+            Say($"game program ({Path.GetFileName(PathOf(_game.First()))})");
+        }
+    }
+
+    private string PathOf(int pid) => _paths.TryGetValue(pid, out var path) ? path : "";
+
+    // ---------- On top, aside, and away ----------
+
+    private void Cover()
+    {
+        _covering = FrameRate.Covered = true;
+        _coverSince = Environment.TickCount64;
+        SetWindowPos(_window, Topmost, 0, 0, 0, 0, InPlace);
+    }
+
+    /// <summary>
+    /// Puts the loading screen back over anything that got above it: the game's windows, the taskbar, and any other big
+    /// one. Small ones stay (the volume, a message's note). False when something keeps coming back over it, which
+    /// would only flicker: that one gets the screen.
+    /// </summary>
+    private bool KeepOnTop()
+    {
+        var over = Over();
+        if (over == 0) return true;
+        var now = Environment.TickCount64;
+        if (now - _burstSince > 2000) (_burstSince, _burst) = (now, 0);
+        if (++_burst > 60)
+        {
+            Say($"something kept coming back over it ({KindOf(over)})");
+            Uncover(_big);
+            return false;
+        }
+        SetWindowPos(_window, Topmost, 0, 0, 0, 0, InPlace);
+        _raised++;
+        if (Over() == over) _above.Add(over); // Windows' own layers can't be covered
+        return true;
+    }
+
+    private nint Over()
+    {
+        GetWindowRect(_window, out var mine);
+        for (var w = GetWindow(_window, 3 /* the one above */); w != 0; w = GetWindow(w, 3))
+        {
+            if (!IsWindowVisible(w) || _above.Contains(w)) continue;
+            GetWindowRect(w, out var r);
+            long width = Math.Min(r.Right, mine.Right) - Math.Max(r.Left, mine.Left), height = Math.Min(r.Bottom, mine.Bottom) - Math.Max(r.Top, mine.Top);
+            if (width <= 0 || height <= 0) continue;
+            var pid = PidOf(w);
+            if (pid == Environment.ProcessId) continue; // the FPS counter
+            var big = width * height * 10 >= (long)(mine.Right - mine.Left) * (mine.Bottom - mine.Top);
+            if (!big && !_game.Contains(pid) && KindOf(w) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) continue;
+            if (DwmGetWindowAttribute(w, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) continue;
+            return w;
+        }
+        return 0;
+    }
+
+    /// <summary>Behind a window that needs the screen, still full screen: its question or launcher shows over the art.</summary>
+    private void StepAside(nint window)
+    {
+        Say($"stepped aside for {Path.GetFileName(PathOf(PidOf(window)))} ({KindOf(window)})");
+        _aside(true);
+        if (PidOf(Native.InFront()) == Environment.ProcessId) Native.GiveFront(window);
+        Uncover(window);
+        _asideSince = Environment.TickCount64;
+        _waiting.Clear();
+    }
+
+    /// <summary>Not on top any more: right behind <paramref name="window"/>, or just an ordinary window (0).</summary>
+    private void Uncover(nint window)
+    {
+        _covering = FrameRate.Covered = false;
+        if (window != 0) SetWindowPos(_window, window, 0, 0, 0, 0, InPlace); // behind an ordinary window it stops being on top
+        if (window == 0 || (GetWindowLongPtrW(_window, GwlExStyle) & WsExTopmost) != 0)
+            SetWindowPos(_window, NotTopmost, 0, 0, 0, 0, InPlace);
+    }
+
+    /// <summary>The window in front when it isn't the launcher's, so that giving up never puts the launcher over it.</summary>
+    private static nint OtherInFront() =>
+        Native.InFront() is var front and not 0 && PidOf(front) != Environment.ProcessId && !IsQuiet(front) ? front : 0;
+
+    /// <summary>The game is running behind the loading screen: to black, and then the black fades off the game.</summary>
+    private void Reveal(nint game, Pause pause)
+    {
+        if (PidOf(Native.InFront()) == Environment.ProcessId) Native.GiveFront(game);
+        _black();
+        for (var until = Environment.TickCount64 + BlackMs + 30; Environment.TickCount64 < until; pause.For(KeepMs)) KeepOnTop();
+
+        var style = GetWindowLongPtrW(_window, GwlExStyle);
+        SetWindowLongPtrW(_window, GwlExStyle, style | WsExLayered | WsExTransparent); // clicks already go to the game
+        SetLayeredWindowAttributes(_window, 0, 255, 2 /* LWA_ALPHA */);
+        var clock = Stopwatch.StartNew();
+        for (double t; (t = clock.Elapsed.TotalMilliseconds / FadeMs) < 1 && !_stop;)
+        {
+            SetLayeredWindowAttributes(_window, 0, (byte)(255 * (1 - t * t * (3 - 2 * t))), 2);
+            DwmFlush(); // once for each picture the screen shows
+            pause.For(2);
+        }
+        SetLayeredWindowAttributes(_window, 0, 0, 2);
+        Uncover(game);
+        SetWindowLongPtrW(_window, GwlExStyle, GetWindowLongPtrW(_window, GwlExStyle) & ~(nint)(WsExLayered | WsExTransparent));
+    }
+
+    private void Say(string what) =>
+        App.Note($"start: {_name}, {(Environment.TickCount64 - _began) / 1000.0:0.0} s: {what}");
+
+    // ---------- Windows ----------
+
+    /// <summary>A visible window of another program, front to back.</summary>
+    private readonly record struct Open(nint Handle, int Pid, Rect Area, nint Style, bool Titled);
+
+    [ThreadStatic] private static List<Open>? _found;
+
+    private static List<Open> OpenWindows()
+    {
+        _found = [];
+        EnumWindows(&OnWindow, 0);
+        var found = _found;
+        _found = null;
+        return found;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnWindow(nint window, nint param)
+    {
+        if (!IsWindowVisible(window) || IsIconic(window)) return 1;
+        var pid = PidOf(window);
+        if (pid == Environment.ProcessId) return 1;
+        if (!GetWindowRect(window, out var area) || area.Right - area.Left < 40 || area.Bottom - area.Top < 40) return 1;
+        if (DwmGetWindowAttribute(window, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0) return 1;
+        _found?.Add(new Open(window, pid, area, GetWindowLongPtrW(window, GwlExStyle), GetWindowTextLengthW(window) > 0));
+        return 1;
+    }
+
+    private static int PidOf(nint window)
+    {
+        GetWindowThreadProcessId(window, out var pid);
+        return pid;
+    }
+
+    private static string KindOf(nint window)
+    {
+        var name = stackalloc char[128];
+        return new string(name, 0, Math.Max(0, GetClassNameW(window, name, 128)));
+    }
+
+    private static string TitleOf(nint window)
+    {
+        var title = stackalloc char[128];
+        return new string(title, 0, Math.Max(0, GetWindowTextW(window, title, 128)));
+    }
+
+    /// <summary>Short waits that really are short (Thread.Sleep can take 16 ms), without speeding up Windows' clock for
+    /// the whole PC.</summary>
+    private sealed class Pause : IDisposable
+    {
+        private readonly nint _timer = CreateWaitableTimerExW(0, 0, 2 /* high resolution */, 0x1F0003);
+
+        public void For(int ms)
+        {
+            var due = -10_000L * ms;
+            if (_timer != 0 && SetWaitableTimer(_timer, &due, 0, 0, 0, 0)) WaitForSingleObject(_timer, 1000);
+            else Thread.Sleep(ms);
+        }
+
+        public void Dispose()
+        {
+            if (_timer != 0) CloseHandle(_timer);
+        }
+    }
+
+    private const nint Topmost = -1, NotTopmost = -2;
+    private const uint InPlace = 0x13; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    private const int GwlExStyle = -20;
+    private const nint WsExTopmost = 0x8, WsExTransparent = 0x20, WsExToolWindow = 0x80, WsExLayered = 0x80000, WsExNoActivate = 0x8000000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public uint Size;
+        public Rect Area, Work;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumWindows(delegate* unmanaged<nint, nint, int> callback, nint param);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindow(nint window, uint command);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(nint window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(nint window, out Rect rect);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out int pid);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextW(nint window, char* title, int max);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetClassNameW(nint window, char* name, int max);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(nint window, int index);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SetWindowLongPtrW(nint window, int index, nint value);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromWindow(nint window, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint window, uint attribute, out int value, uint size);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmFlush();
+
+    [LibraryImport("shell32.dll")]
+    private static partial int SHQueryUserNotificationState(out int state);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint CreateWaitableTimerExW(nint attributes, nint name, uint flags, uint access);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWaitableTimer(nint timer, long* due, int period, nint routine, nint argument, int resume);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint WaitForSingleObject(nint handle, uint ms);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint handle);
+}

@@ -173,7 +173,7 @@ public static unsafe partial class OtherApps
     private static long StartOf(nint process) => GetProcessTimes(process, out var created, out _, out _, out _) ? created : 0;
 
     /// <summary>Each process and the one that started it.</summary>
-    private static Dictionary<int, int> Parents()
+    internal static Dictionary<int, int> Parents()
     {
         var parents = new Dictionary<int, int>();
         var snapshot = CreateToolhelp32Snapshot(2 /* processes */, 0);

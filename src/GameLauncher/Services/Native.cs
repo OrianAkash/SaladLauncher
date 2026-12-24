@@ -66,6 +66,16 @@ internal static unsafe partial class Native
     /// process) would cost far more than the answer.</summary>
     public static List<(int Pid, string Path)> ProcessPaths()
     {
+        var ids = ProcessIds();
+        var list = new List<(int, string)>(ids.Length);
+        foreach (var id in ids)
+            if (ProcessPath(id) is { } path) list.Add((id, path));
+        return list;
+    }
+
+    /// <summary>The id of every process, without Windows' own first two (0 and 4).</summary>
+    public static int[] ProcessIds()
+    {
         var ids = new int[1024];
         uint bytes;
         while (true)
@@ -75,11 +85,7 @@ internal static unsafe partial class Native
             if (bytes < ids.Length * sizeof(int)) break; // all of them fit
             ids = new int[ids.Length * 2];
         }
-        var count = (int)(bytes / sizeof(int));
-        var list = new List<(int, string)>(count);
-        for (var i = 0; i < count; i++)
-            if (ids[i] > 4 && ProcessPath(ids[i]) is { } path) list.Add((ids[i], path));
-        return list;
+        return ids.Take((int)(bytes / sizeof(int))).Where(id => id > 4).ToArray();
     }
 
     // ---------- Windows (the ones in Alt+Tab) ----------
