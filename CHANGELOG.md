@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Steam games that show one empty frame and then load, such as Death Stranding 2 and Phantom Blade Zero, no longer leave you with a black screen for seconds when you start them in console mode. Their picture stays until they really draw, as it already did for games from other stores.
+
 ## [1.6.1] - 2026-12-25
 
 ### Fixed

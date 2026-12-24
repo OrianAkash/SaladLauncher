@@ -55,7 +55,6 @@ internal sealed unsafe partial class GameStart
     private readonly Action<bool> _aside;
     private readonly Action<End> _over;
     private readonly Action _again;
-    private readonly bool _steam;
     private readonly EpicLog _epic = new();
     private readonly long _began = Environment.TickCount64;
     private readonly HashSet<nint> _windowsBefore;
@@ -94,12 +93,11 @@ internal sealed unsafe partial class GameStart
     /// <param name="behind">The game is in front, over all of the launcher (true), or the user went to another window.</param>
     /// <param name="home">The game closed: the launcher has to take the front.</param>
     /// <param name="done">Nothing more comes from here. All of them are called on this class' own thread.</param>
-    /// <param name="steam">Steam starts it: its first frame is enough.</param>
-    public GameStart(nint window, string name, string? folder, bool steam, Action black, Action<bool> aside, Action<End> over, Action again,
+    public GameStart(nint window, string name, string? folder, Action black, Action<bool> aside, Action<End> over, Action again,
                      Action<bool> behind, Action home, Action done)
     {
         (_behind, _home, _done) = (behind, home, done);
-        (_window, _name, _steam, _black, _aside, _over, _again) = (window, name, steam, black, aside, over, again);
+        (_window, _name, _black, _aside, _over, _again) = (window, name, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
         _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
     }
@@ -230,7 +228,7 @@ internal sealed unsafe partial class GameStart
             var up = now - _bigSince;
             if (_counting) FrameCounter.Flush();
             var frames = Frames(pid, windows) - _bigFrames;
-            var drawn = _counting ? Draws(frames, up, now) || up >= DrawnAnyway : up >= 900;
+            var drawn = _counting ? Draws(frames, now) || up >= DrawnAnyway : up >= 900;
             if (_covering && !drawn && !inFront && (frontPid == Environment.ProcessId || storeDone) && up >= 300 && now - _gaveFront > 2000)
             {
                 // Some games wait for the front before they draw anything.
@@ -335,12 +333,11 @@ internal sealed unsafe partial class GameStart
         _again();
     }
 
-    /// <summary>The game draws. Steam's games: from their first frame. Others: once frames keep coming, since some show one
-    /// and then load for seconds more (God of War: 6 s).</summary>
-    private bool Draws(long frames, long up, long now)
+    /// <summary>The game draws: once frames keep coming, since some show one and then load for seconds more (Death Stranding
+    /// 2: 3 s, God of War: 6 s, Phantom Blade Zero: 10 s). Games that draw right away lose nothing by it.</summary>
+    private bool Draws(long frames, long now)
     {
         if (frames > 0 && _firstFrame == 0) _firstFrame = now;
-        if (_steam) return frames >= 3 || (frames >= 1 && up >= 500);
         _drawing.Enqueue((now, frames));
         while (now - _drawing.Peek().At > SteadyMs) _drawing.Dequeue();
         return frames - _drawing.Peek().Frames >= SteadyFrames || (_firstFrame != 0 && now - _firstFrame >= FewFrames);
@@ -359,7 +356,7 @@ internal sealed unsafe partial class GameStart
 
     private bool DrewLately(int pid) =>
         _counting && FrameCounter.For(pid) is { } c && Stopwatch.GetTimestamp() - c.Count.At < Stopwatch.Frequency
-        && (_steam || c.Count.Frames >= SteadyFrames * 2);
+        && c.Count.Frames >= SteadyFrames * 2;
 
     /// <summary>One of the game's programs: not a store's launcher it started (Rockstar's, say), which is a window to
     /// step aside for.</summary>

@@ -51,7 +51,7 @@ public sealed partial class ConsoleView
         _follow?.Stop(replaced: true);
         _follow = null;
         Curtain(false, 0);
-        start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game), steam: GameLibrary.SteamId(game) is not null,
+        start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game),
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
