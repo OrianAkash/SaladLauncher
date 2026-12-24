@@ -221,12 +221,25 @@ public static class GameLibrary
     public static void Launch(Game game, bool quiet = false)
     {
         var target = quiet && SteamId(game) is { } id and <= uint.MaxValue ? $"steam://run/{id}" : game.LaunchTarget;
+        RefuseInTests(target);
         var psi = new ProcessStartInfo(target) { UseShellExecute = true };
         psi.Arguments = string.Join(' ', new[] { game.Arguments, game.UserArguments }.Where(a => !string.IsNullOrWhiteSpace(a)));
         if (!string.IsNullOrEmpty(game.WorkingDirectory) && Directory.Exists(game.WorkingDirectory))
             psi.WorkingDirectory = game.WorkingDirectory;
         Process.Start(psi)?.Dispose();
         game.LastPlayed = DateTime.Now;
+    }
+
+    /// <summary>A test presses buttons nobody sees, and the library it works on is a copy of a real one: with a stand in
+    /// for the controller (GAMELAUNCHER_PADKEYS or GAMELAUNCHER_TESTPAD) nothing is started but the test's own programs, in
+    /// the folder GAMELAUNCHER_PLAYONLY names. Never a store, never a real game.</summary>
+    private static void RefuseInTests(string target)
+    {
+        if (Environment.GetEnvironmentVariable("GAMELAUNCHER_PADKEYS") is null && Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTPAD") is null) return;
+        if (Environment.GetEnvironmentVariable("GAMELAUNCHER_PLAYONLY") is { Length: > 3 } own && Path.IsPathFullyQualified(target)
+            && Path.GetFullPath(target).StartsWith(Path.TrimEndingDirectorySeparator(own) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return;
+        App.Note($"test: did not start {target}");
+        throw new InvalidOperationException("This is a test, and that is a real game");
     }
 
     // ---------- Launch options ----------
@@ -264,6 +277,7 @@ public static class GameLibrary
     public static void OpenInSteam(Game game)
     {
         if (SteamId(game) is not { } id) return;
+        RefuseInTests(game.LaunchTarget);
         if (id > uint.MaxValue) id >>= 32; // a shortcut added in Steam starts by a longer id, with this one in its top half
         Process.Start(new ProcessStartInfo($"steam://nav/games/details/{id}") { UseShellExecute = true })?.Dispose();
     }
