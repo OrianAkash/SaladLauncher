@@ -24,7 +24,7 @@ internal sealed class AmbientTheme
         return table;
     }
 
-    private static float S(double phase)
+    internal static float S(double phase)
     {
         var x = phase * TableSize;
         var i = (int)x;
@@ -32,7 +32,7 @@ internal sealed class AmbientTheme
         return Sine[i] + (Sine[i + 1] - Sine[i]) * f;
     }
 
-    private static double Hz(int midi) => 440 * Math.Pow(2, (midi - 69) / 12.0);
+    internal static double Hz(int midi) => 440 * Math.Pow(2, (midi - 69) / 12.0);
 
     /// <summary>Each chord: its bass note, the notes held in the middle, and the notes the bells may ring (MIDI).</summary>
     private static readonly (int Bass, int[] Pad, int[] Bells)[] Chords =
@@ -92,7 +92,7 @@ internal sealed class AmbientTheme
         }
     }
 
-    private static short ToShort(float x) => (short)Math.Clamp(MathF.Round(x * 32767), -32767, 32767);
+    internal static short ToShort(float x) => (short)Math.Clamp(MathF.Round(x * 32767), -32767, 32767);
 
     private void Step(out float outL, out float outR)
     {
@@ -234,7 +234,7 @@ internal sealed class AmbientTheme
     /// The room: Jezar's Freeverb (public domain), tuned for 48 kHz. Eight damped combs in parallel and four
     /// all passes in a row for each side, the right side's delays a little longer, so the echo is wide.
     /// </summary>
-    private sealed class Room
+    internal sealed class Room
     {
         private const float Feedback = 0.93f, Damp = 0.22f, Gain = 0.015f, Wet = 0.95f;
         private static readonly int[] CombLengths = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
