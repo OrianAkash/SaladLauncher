@@ -30,6 +30,8 @@ public sealed partial class ConsoleView
     {
         public required Overlay Overlay { get; init; }
         public required Grid Root { get; init; }
+        /// <summary>What comes up into place as it opens.</summary>
+        public required Grid Moving { get; init; }
         public required GlideList List { get; init; }
         public required Border Back { get; init; }
         /// <summary>Shows what is known now, with the ring where it was.</summary>
@@ -109,7 +111,7 @@ public sealed partial class ConsoleView
         root.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle // a little past the screen's edges, where the canvas is scaled to fit
             { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0x08, 0x09, 0x0C)), Margin = new Thickness(-4) });
         if (backdrop?.HeroPath is { } hero && Uri.TryCreate(hero, UriKind.Absolute, out var picture)) root.Children.Add(Backdrop(picture));
-        var moving = new Grid(); // comes up into place as the page opens
+        var moving = new Grid();
         if (beside is not null) moving.Children.Add(beside);
         moving.Children.Add(glide.Content);
         root.Children.Add(moving);
@@ -149,7 +151,7 @@ public sealed partial class ConsoleView
         }
         return page = new AchievementPage
         {
-            Root = root, List = glide, Back = back, Refresh = refresh,
+            Root = root, Moving = moving, List = glide, Back = back, Refresh = refresh,
             Overlay = new Overlay(name, Input, instant => HideAchievementPage(page!, instant)),
         };
     }
@@ -163,7 +165,7 @@ public sealed partial class ConsoleView
         OpenOverlay(page.Overlay);
         _sceneTimer?.Stop(); // nobody sees the pictures behind it change
         FadeElement(page.Root, show: true);
-        if (Animate && page.Root.Children.OfType<Grid>().LastOrDefault() is { } moving) Slide(moving, new Vector3(0, 40, 0), show: true);
+        if (Animate) Slide(page.Moving, new Vector3(0, 40, 0), show: true);
         UiSound.Play(UiSound.Kind.Accept);
     }
 
@@ -196,7 +198,7 @@ public sealed partial class ConsoleView
         var fade = new LinearGradientBrush { StartPoint = new(0.5, 0), EndPoint = new(0.5, 1) };
         foreach (var (at, alpha) in new[] { (0.0, 0x30), (0.35, 0x50), (0.6, 0x99), (0.8, 0xE0), (0.96, 0xFF) })
             fade.GradientStops.Add(new GradientStop { Offset = at, Color = dark with { A = (byte)alpha } });
-        backdrop.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = fade });
+        backdrop.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = fade, Margin = new Thickness(0, 0, 0, -4) }); // past the picture's last line
         return backdrop;
     }
 
