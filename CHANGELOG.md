@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-25
+
 ### Fixed
 
 - Console mode's backgrounds are as sharp as your screen. The picture of the game console mode opens on was loaded before the screen had a size, so it came out at 1280 pixels wide and stayed that way, which looked blocky on a larger screen, most of all with a 4K picture of your own. And a picture larger than the screen, such as a 4K one, is now shrunk to it with a high quality filter, which keeps more of its fine detail.
@@ -102,7 +104,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.4.0...v1.5.0
