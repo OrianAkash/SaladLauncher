@@ -132,6 +132,7 @@ public sealed partial class ConsoleView
         var now = await Task.Run(() => PcControls.SetHdr(window, on));
         (_hdrBusy, _hdr) = (false, now);
         MenuChanged();
+        LookAtPc(); // a look from before the switch may still be on its way, and a screen that restarts can take its sound along
     }
 
     // ---------- Updates ----------
