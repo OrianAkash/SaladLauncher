@@ -561,6 +561,7 @@ public sealed partial class ConsoleView : UserControl
     private void PointerSeen(PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(null).Position;
+        if (_cursorHidden && _hiddenAt is null) _mouseAt = p; // just hidden, or moved to the corner from here: not by a hand
         MouseMoved(p);
         if (!_cursorHidden) return;
         if (_hiddenAt is not { } from) { _hiddenAt = p; return; }

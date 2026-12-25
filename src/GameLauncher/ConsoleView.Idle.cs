@@ -184,10 +184,10 @@ public sealed partial class ConsoleView
             FitPicture(_idleImage[0], _idleFrame[0], _idleComing.Kind == Kind.Scene, _idleComing.Bars);
             _idleFrame[0].OpacityTransition = null;
             _idleFrame[0].Opacity = 1;
-            FadeTo(_idleArt, 1, 1600);
+            ShowIdle();
         }
         else if (pictures.Count > 0) NextIdlePicture(); // fades all of it in once it is here
-        else FadeTo(_idleArt, 1, 1600); // no pictures at all: the clock on its own
+        else ShowIdle(); // no pictures at all: the clock on its own
 
         if (_idleChange is null)
         {
@@ -197,6 +197,15 @@ public sealed partial class ConsoleView
             _idleChange.Tick += (_, _) => NextIdlePicture();
         }
         _idleChange.Start();
+    }
+
+    /// <summary>All of it comes up slowly: nobody asked for it.</summary>
+    private void ShowIdle()
+    {
+        var fade = _c.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1, 1, _c.CreateCubicBezierEasingFunction(new(0.45f, 0f), new(0.55f, 1f)));
+        fade.Duration = TimeSpan.FromMilliseconds(1800);
+        ElementCompositionPreview.GetElementVisual(_idleArt!).StartAnimation("Opacity", fade);
     }
 
     private async void EndIdle(bool instant = false)
@@ -266,11 +275,22 @@ public sealed partial class ConsoleView
         frame.Opacity = first ? 1 : 0;
         if (first)
         {
-            FadeTo(_idleArt!, 1, 1600);
+            ShowIdle();
             return;
         }
         frame.OpacityTransition = new ScalarTransition { Duration = PictureFade };
         frame.Opacity = 1;
+        if (Animate)
+        {
+            // It comes to rest while it fades in. Only then: a picture that never stops moving keeps the whole PC drawing.
+            frame.CenterPoint = new Vector3((float)ArtLayer.ActualWidth / 2, (float)ArtLayer.ActualHeight / 2, 0);
+            var rest = _c.CreateVector3KeyFrameAnimation();
+            rest.InsertKeyFrame(0, new Vector3(1.05f, 1.05f, 1));
+            rest.InsertKeyFrame(1, Vector3.One, _c.CreateCubicBezierEasingFunction(new(0.2f, 0.6f), new(0.35f, 1f)));
+            rest.Duration = PictureFade * 1.8;
+            rest.Target = "Scale";
+            frame.StartAnimation(rest);
+        }
         _idlePlace++;
         PlaceIdleTime(slowly: true);
         await Task.Delay(PictureFade + TimeSpan.FromMilliseconds(100));
@@ -334,13 +354,15 @@ public sealed partial class ConsoleView
     {
         if (_idleArt is not null) return;
         _idleArt = new Grid { Background = Stage.Background };
+        var pictures = new Grid(); // the two take turns being in front, both behind the clock
+        _idleArt.Children.Add(pictures);
         for (var i = 0; i < 2; i++)
         {
             _idleImage[i] = new Image { Stretch = Stretch.UniformToFill };
             _idleFrame[i] = new Grid { VerticalAlignment = VerticalAlignment.Top, Opacity = 0 };
             _idleFrame[i].Children.Add(_idleImage[i]);
             _idleFrame[i].Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = (Brush)Resources["ArtFade"] });
-            _idleArt.Children.Add(_idleFrame[i]);
+            pictures.Children.Add(_idleFrame[i]);
         }
 
         // One soft corner of shade under the clock; the rest of the picture stays as it is.
@@ -350,6 +372,7 @@ public sealed partial class ConsoleView
 
         _idleClock = new TextBlock
         {
+            Margin = new Thickness(-7, 0, 0, 0), // its large digits have air on their left: in line with the date
             FontSize = 176, FontWeight = Microsoft.UI.Text.FontWeights.SemiLight, Foreground = White, TextLineBounds = TextLineBounds.Tight,
             IsTextScaleFactorEnabled = false,
         };
@@ -467,6 +490,7 @@ public sealed partial class ConsoleView
         {
             if (_sleepNote is null) MakeSleepNote();
             IdleLayer.Visibility = _sleepNote!.Visibility = Visibility.Visible;
+            ((Grid)_sleepNote.Parent).Width = Design.Width;
             FadeTo(_sleepNote, 1, 600, from: 0);
             return;
         }
@@ -501,7 +525,7 @@ public sealed partial class ConsoleView
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xE6, 0x10, 0x12, 0x16)), Visibility = Visibility.Collapsed,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(_sleepNote, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        var design = new Grid { Width = Design.Width, Height = 1080 };
+        var design = new Grid { Height = 1080 };
         design.Children.Add(_sleepNote);
         IdleLayer.Background = Clear;
         IdleLayer.Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child = design });
