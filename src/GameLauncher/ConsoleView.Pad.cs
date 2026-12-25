@@ -48,7 +48,7 @@ public sealed partial class ConsoleView
     // ---------- The buttons after Play ----------
 
     /// <summary>A button to the right of Play, for the focused game.</summary>
-    private sealed record InfoAction(Border Part, FontIcon? Icon, TextBlock? Label, Func<Game, bool> Shown, Action<Game> Act);
+    private sealed record InfoAction(Border Part, FrameworkElement Icon, TextBlock? Label, Func<Game, bool> Shown, Action<Game> Act);
 
     private readonly List<InfoAction> _infoActions = [];
     private int _playIndex; // 0 is Play itself, then the buttons that show
@@ -58,7 +58,7 @@ public sealed partial class ConsoleView
     /// <summary>Adds a button after Play: with words, or only its icon (then <paramref name="text"/> is for Narrator).</summary>
     private void AddInfoAction(string glyph, string text, bool iconOnly, Func<Game, bool> shown, Action<Game> act)
     {
-        var icon = new FontIcon { Glyph = glyph, FontSize = 21, IsTextScaleFactorEnabled = false };
+        var icon = MakeIcon(glyph, 21);
         var label = iconOnly ? null : new TextBlock
         {
             Text = text, FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontStretch = Windows.UI.Text.FontStretch.SemiCondensed,
@@ -103,7 +103,7 @@ public sealed partial class ConsoleView
         {
             var focused = _zone == Zone.Play && _playIndex == i + 1;
             shown[i].Part.Background = focused ? White : Glass;
-            if (shown[i].Icon is { } icon) icon.Foreground = focused ? Ink : White;
+            Tint(shown[i].Icon, focused ? Ink : White);
             if (shown[i].Label is { } label) label.Foreground = focused ? Ink : White;
         }
     }
