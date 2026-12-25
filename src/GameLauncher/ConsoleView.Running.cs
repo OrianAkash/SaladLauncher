@@ -33,6 +33,7 @@ public sealed partial class ConsoleView
     /// <summary>Resume or Play, and Close game, for the focused game.</summary>
     private void RefreshRunning()
     {
+        RefreshGamePage();
         if (FocusedShelfGame is not { } game) return;
         var running = IsRunning(game);
         PlayLabel.Text = !running ? "Play" : _closing ? "Closing" : "Resume";

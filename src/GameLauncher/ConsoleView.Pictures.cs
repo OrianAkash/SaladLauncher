@@ -115,7 +115,7 @@ public sealed partial class ConsoleView
         _pickBack = RoundBack(() => CloseOverlay(_pictures!));
         _pickBack.Margin = new Thickness(96, 46, 0, 0);
         _pickRoot.Children.Add(_pickBack);
-        _pickTitle = Words("", 28, strong: true);
+        _pickTitle = PageWords("", 28, strong: true);
         (_pickTitle.VerticalAlignment, _pickTitle.HorizontalAlignment) = (VerticalAlignment.Center, HorizontalAlignment.Left);
         var title = new Grid { Height = 52, Margin = new Thickness(170, 46, 420, 0), VerticalAlignment = VerticalAlignment.Top };
         title.Children.Add(_pickTitle);
@@ -125,7 +125,7 @@ public sealed partial class ConsoleView
         var kinds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (text, kind) in new[] { ("COVER", 0), ("BANNER", 1) })
         {
-            var label = Words(text, 16, strong: true);
+            var label = PageWords(text, 16, strong: true);
             label.CharacterSpacing = 100;
             var chip = new Border { Height = 44, Padding = new Thickness(20, 0, 20, 0), CornerRadius = new CornerRadius(22), Child = label };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, kind == 0 ? "Cover" : "Banner");
@@ -133,7 +133,7 @@ public sealed partial class ConsoleView
             kinds.Children.Add(chip);
             _pickChips.Add(chip);
         }
-        _pickCount = Words("", 17, strong: true, opacity: 0.6);
+        _pickCount = PageWords("", 17, strong: true, opacity: 0.6);
         _pickCount.CharacterSpacing = 100;
         _pickRing = new ProgressRing { Width = 24, Height = 24, MinWidth = 24, MinHeight = 24, Foreground = White, IsActive = false };
         var state = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -232,7 +232,7 @@ public sealed partial class ConsoleView
         if (tile.Automatic)
             inside.Children.Add(new Border
             {
-                Height = 34, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(10), CornerRadius = new CornerRadius(17), Child = Words("Default", 16, strong: true),
+                Height = 34, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(10), CornerRadius = new CornerRadius(17), Child = PageWords("Default", 16, strong: true),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xCC, 0x10, 0x12, 0x16)),
             });

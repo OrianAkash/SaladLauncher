@@ -149,6 +149,7 @@ public sealed partial class ConsoleView
     /// <summary>In Settings: the version in use. A looks for a newer one, and says at the end of the line what came out.</summary>
     private MenuRow VersionRow() => new("\uE946", $"Version {Updater.Version}")
     {
+        Rule = true,
         Value = () => _host.UpdateReady is { } ready ? $"{ready} is ready" : _updateSays,
         Act = () =>
         {

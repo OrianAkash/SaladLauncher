@@ -35,7 +35,7 @@ public sealed partial class ConsoleView
 
         // On screen, once the page was made
         public Border? Part;
-        public FontIcon? Icon;
+        public FrameworkElement? Icon;
         public TextBlock? Label, Says;
     }
 
@@ -68,6 +68,8 @@ public sealed partial class ConsoleView
             OpenGamePage(game);
         };
 
+        AddGamePageRow(_ => "\uE711", "Close game", _ => "Playing now", g => IsRunning(g) && !_closing, g => AskToClose(g, then: null));
+        AddGamePageRow(_ => TrophyGlyph, "Achievements", AchievementsLine, g => AchievementsLine(g) is not null, g => OpenAchievements(g));
         AddGamePageRow(g => g.Favorite ? "\uE735" : "\uE734", "Favorite", g => g.Favorite ? "On" : "Off", _ => true, g =>
         {
             _host.SetFavorite(g, !g.Favorite);
@@ -114,7 +116,8 @@ public sealed partial class ConsoleView
     private static void Flipped() => UiSound.Play(UiSound.Kind.Toggle);
 
     /// <summary>What Play is called on the page now.</summary>
-    private static (string Glyph, string Text) PagePlayWords(Game game) => ("\uF5B0", "Play");
+    private (string Glyph, string Text) PagePlayWords(Game game) =>
+        !IsRunning(game) ? ("\uF5B0", "Play") : _closing ? ("", "Closing") : ("\uF5B0", "Resume");
 
     /// <summary>Play on the page was pressed. The one way there, so what it does can be changed in one place.</summary>
     private void PlayFromPage(Game game) => Play(game, _pagePlay);
@@ -324,7 +327,7 @@ public sealed partial class ConsoleView
 
         // Play, in the game's color: the very brushes of Home's Play, so TintPlay colors both
         _pagePlayIcon = new FontIcon { FontSize = 20, Foreground = (Brush)PlayButton.Resources["ButtonForeground"], IsTextScaleFactorEnabled = false };
-        _pagePlayText = Words("", 25, strong: true);
+        _pagePlayText = PageWords("", 25, strong: true);
         _pagePlayText.Foreground = (Brush)PlayButton.Resources["ButtonForeground"];
         var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
         inside.Children.Add(_pagePlayIcon);
@@ -359,9 +362,10 @@ public sealed partial class ConsoleView
 
     private Border MakePageTile(GamePageRow row)
     {
-        row.Icon = new FontIcon { FontSize = 25, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsTextScaleFactorEnabled = false };
-        row.Label = Words(row.Text, 21, strong: true);
-        row.Says = Words("", 17);
+        row.Icon = MakeIcon(row.Glyph(_pageGame!), 25);
+        (row.Icon.HorizontalAlignment, row.Icon.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
+        row.Label = PageWords(row.Text, 21, strong: true);
+        row.Says = PageWords("", 17);
         var text = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Bottom };
         text.Children.Add(row.Label);
         text.Children.Add(row.Says);
@@ -384,16 +388,16 @@ public sealed partial class ConsoleView
 
     private static (StackPanel, TextBlock) Stat(string name)
     {
-        var label = Words(name, 15, strong: true, opacity: 0.66);
+        var label = PageWords(name, 15, strong: true, opacity: 0.66);
         label.CharacterSpacing = 100;
-        var value = Words("", 29, strong: true);
+        var value = PageWords("", 29, strong: true);
         var part = new StackPanel { Spacing = 14 };
         part.Children.Add(label);
         part.Children.Add(value);
         return (part, value);
     }
 
-    private static TextBlock Words(string text, double size, bool strong = false, double opacity = 1) => new()
+    private static TextBlock PageWords(string text, double size, bool strong = false, double opacity = 1) => new()
     {
         Text = text, FontSize = size, Opacity = opacity, Foreground = White, TextLineBounds = TextLineBounds.Tight, VerticalAlignment = VerticalAlignment.Center,
         FontWeight = strong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
@@ -436,10 +440,11 @@ public sealed partial class ConsoleView
         _pageTitle!.Visibility = logo is null ? Visibility.Visible : Visibility.Collapsed;
         _pageTitle.Text = game.CoverTitle;
 
-        var last = game.LastPlayedText.Replace("Played ", "", StringComparison.Ordinal);
+        var last = IsRunning(game) ? "Playing now" : game.LastPlayedText.Replace("Played ", "", StringComparison.Ordinal);
         _pageLast!.Text = last.Length == 0 ? "Not yet" : char.ToUpper(last[0], System.Globalization.CultureInfo.CurrentCulture) + last[1..];
         _pageStore!.Text = game.IsAdded ? "Added by you" : game.Source;
         (_pagePlayIcon!.Glyph, _pagePlayText!.Text) = PagePlayWords(game);
+        _pagePlayIcon.Visibility = _pagePlayIcon.Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_pagePlay!, $"{_pagePlayText.Text} {game.Name}");
 
         foreach (var row in _pageRows)
@@ -447,7 +452,7 @@ public sealed partial class ConsoleView
             row.Part!.Visibility = row.Shown(game) ? Visibility.Visible : Visibility.Collapsed;
             if (row.Part.Visibility == Visibility.Collapsed) continue;
             var value = row.Value(game);
-            row.Icon!.Glyph = row.Glyph(game);
+            if (row.Icon is FontIcon icon) icon.Glyph = row.Glyph(game);
             row.Says!.Text = value ?? "";
             row.Part.Opacity = row.Blocked is { } blocked && blocked(game) ? 0.5 : 1;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row.Part, value is null ? row.Text : $"{row.Text}, {value}");
@@ -470,7 +475,8 @@ public sealed partial class ConsoleView
         {
             var focused = _pageZone == PageZone.Tiles && i == _pageTile;
             shown[i].Part!.Background = focused ? White : Glass;
-            shown[i].Icon!.Foreground = shown[i].Label!.Foreground = shown[i].Says!.Foreground = focused ? Ink : White;
+            Tint(shown[i].Icon!, focused ? Ink : White);
+            shown[i].Label!.Foreground = shown[i].Says!.Foreground = focused ? Ink : White;
             shown[i].Says!.Opacity = 0.7;
         }
     }
@@ -552,8 +558,12 @@ public sealed partial class ConsoleView
     {
         _host.SetHidden(game, false);
         UiSound.Play(UiSound.Kind.Accept);
-        if (_host.HiddenGames.Count > 0) _hiddenMenu.Index = _menuIndex;
-        else _menuPath.RemoveAt(_menuPath.Count - 1); // the last one: back to Settings, which has no line for them now
+        var at = _menuIndex;
+        if (_host.HiddenGames.Count == 0) _menuPath.RemoveAt(_menuPath.Count - 1); // the last one: back to Settings, which has no line for them now
         ShowMenuPage(_menuPath[^1]);
+        if (_menuPath[^1] != _hiddenMenu) return;
+        _menuIndex = Math.Min(at, _menuRows.Count - 1); // its lines are new ones: the one that came up in its place
+        RefreshMenu();
+        DispatcherQueue.TryEnqueue(BringRowIntoView);
     }
 }

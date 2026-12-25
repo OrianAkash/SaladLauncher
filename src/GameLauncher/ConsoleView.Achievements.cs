@@ -90,6 +90,7 @@ public sealed partial class ConsoleView
             var games = _host.ConsoleGames.Select(g => (g.Id, g.InstallDir)).ToList();
             if (!await Achievements.RefreshAsync(games)) continue;
             RefreshInfoActions();
+            RefreshGamePage();
             _allGamesPage?.Refresh();
             _oneGamePage?.Refresh();
         }

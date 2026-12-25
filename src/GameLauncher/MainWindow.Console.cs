@@ -234,9 +234,14 @@ public sealed partial class MainWindow : IConsoleHost
         game.LastPlayed = DateTime.Now;
         _games = GameLibrary.Sort(_games);
         _ = Task.Run(() => GameLibrary.SaveCache(_games));
+        Playtime.Follow(game); // timed from here on
     }
 
     public void ShowMessage(string title, string text) => ShowToast(title, text, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
+
+    public void HeldIsNoPress() => _pad?.Swallow();
+
+    public bool MessageOpen => _toastShown || _dialogOpen;
 
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 

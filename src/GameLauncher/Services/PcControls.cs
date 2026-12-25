@@ -202,6 +202,15 @@ public sealed class ConsoleSettings
 
     /// <summary>The controller vibrates lightly when a game starts and at the end of a row.</summary>
     public bool Vibration { get; set; } = true;
+
+    /// <summary>The opening, the first time console mode comes on in a run of the launcher.</summary>
+    public bool StartupAnimation { get; set; } = true;
+
+    /// <summary>Pictures and a clock instead of the menus once nobody has touched anything for two minutes.</summary>
+    public bool IdleScreen { get; set; } = true;
+
+    /// <summary>Minutes until the PC goes to sleep by itself in console mode. 0, never, until somebody picks one.</summary>
+    public int SleepAfter { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]

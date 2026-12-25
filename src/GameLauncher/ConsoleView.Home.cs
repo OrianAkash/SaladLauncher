@@ -117,22 +117,31 @@ public sealed partial class ConsoleView
             var tile = _shelf[t];
             tile.X.Snap(TargetX(t));
             tile.S.Snap(t == _shelfIndex ? Lift : 1);
-            if (entering && Animate && t < 9)
-            {
-                // Rising in, one after another, quickly: the last starts well inside half a second.
-                tile.Y.Snap(26);
-                tile.O.Snap(0);
-                var delay = 90 + (int)(46 * Math.Pow(t, 0.85));
-                var (y, o) = (tile.Y, tile.O);
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
-                {
-                    await Task.Delay(delay);
-                    y.Go(0, RiseSpring);
-                    o.Go(1, RiseSpring);
-                });
-            }
         }
+        if (entering && Animate) RiseShelf();
+        else if (_rowWaits) HideRow(); // the opening is still on
         ShowFocusedGame(immediate: true);
+    }
+
+    private const int RowTiles = 13; // as many as the screen shows
+
+    /// <summary>The row rises in, one after another, quickly: the last starts well inside half a second.</summary>
+    private void RiseShelf()
+    {
+        _rowWaits = false;
+        for (var t = 0; t < _shelf.Count && t < RowTiles; t++)
+        {
+            var (y, o) = (_shelf[t].Y, _shelf[t].O);
+            y.Snap(26);
+            o.Snap(0);
+            var delay = 90 + (int)(46 * Math.Pow(t, 0.85));
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+            {
+                await Task.Delay(delay);
+                y.Go(0, RiseSpring);
+                o.Go(1, RiseSpring);
+            });
+        }
     }
 
     /// <summary>Where a tile rests when the focus is on <see cref="_shelfIndex"/>: the focused one at 0 (under the
@@ -467,7 +476,7 @@ public sealed partial class ConsoleView
     /// <summary>The slideshow runs only on Home, awake, with more than one picture.</summary>
     private void RefreshSlideshow()
     {
-        var run = _awake && (!_library || _pageGame is not null) && _scenes.Count > 1 && Visibility == Visibility.Visible;
+        var run = _awake && !_idle && (!_library || _pageGame is not null) && _scenes.Count > 1 && Visibility == Visibility.Visible;
         if (!run) { _sceneTimer?.Stop(); return; }
         if (_sceneTimer is null)
         {
@@ -702,7 +711,7 @@ public sealed partial class ConsoleView
     }
 
     private bool MayPlayMusic =>
-        PcControls.Settings.Music && _awake && _running is null && _othersPlay == false && Visibility == Visibility.Visible;
+        PcControls.Settings.Music && _awake && !_introOn && !_sleepSoon && _running is null && _othersPlay == false && Visibility == Visibility.Visible;
 
     private async void PickMusic()
     {
@@ -729,6 +738,7 @@ public sealed partial class ConsoleView
         RefreshSlideshow();
         PickMusicSoon(350);
         FollowPc();
+        WatchIdle();
     }
 
     /// <summary>A game is starting or the window went behind another: everything holds still and goes quiet.</summary>
@@ -736,6 +746,7 @@ public sealed partial class ConsoleView
     {
         _awake = false;
         _othersPlay = null; // looked at afresh the next time
+        StopIdle();
         RefreshSlideshow();
         StopMusic(fade);
         FollowPc();
