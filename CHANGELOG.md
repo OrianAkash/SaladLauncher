@@ -9,6 +9,20 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 - The Xbox button, or the PS button on a PlayStation controller, brings console mode's home screen up over a game while the game stays open. **Resume** goes back into it and **Close game** closes it (it asks first). From there you can also change the volume, look through your library or put the PC to sleep. Playing another game asks to close the open one first. A game you started somewhere else is found too.
 - PlayStation controllers work in console mode, by cable or Bluetooth, without another program: DualSense, DualSense Edge and DualShock 4. The on screen keyboard shows the buttons of the controller you hold.
 - Your controller gives a short, light tick when you reach the end of a row in console mode, and a longer one when a game starts. **Vibration** in the quick menu's settings turns it off.
+- Every game has a page of its own in console mode: press **X** on it, or the round button next to Play. It shows how long you played it, and you can make it a favorite, set Turbo and the FPS counter for it, pick another cover or banner, or hide it, all with the controller. Hidden games come back from **Hidden games** in the quick menu's settings.
+- Hours played. Games you start from Salad Launcher are timed, and what Steam and Epic already counted is read from their files on your PC.
+- Favorites come right after the game you played last in console mode's home row. Add one on its page there, or with a right click on the desktop.
+- Achievements in console mode, for all your games in one place (**Achievements** in the quick menu) and for each game (the trophy next to Play). They come from what Steam, Ubisoft Connect, GOG Galaxy, the EA app and the Xbox app keep on your PC. Epic Games and Battle.net keep nothing there, so theirs can't be shown.
+- Console mode opens with a short animation and a sound of its own, the first time after the launcher started. Any button skips it, and **Startup animation** turns it off.
+- After two minutes without a press, console mode's menus fade away and leave your games' pictures, a clock and the music. Any button brings them back. **Idle screen** turns it off.
+- **Sleep when idle** in console mode puts the PC to sleep after 15 minutes to 2 hours without a press, with a minute's notice. It is off until you pick a time, and it waits while a game is open or something else keeps the PC awake, such as a film or a download.
+- The quick menu shows the music another app plays, such as Spotify, with play, pause, next and previous. Console mode's own music makes room for it.
+- The quick menu picks where the sound goes (headphones, speakers, the TV) and turns HDR on and off, if your screen has it.
+- Console mode shows when a new version is ready and updates to it: the launcher closes and comes back into console mode.
+
+### Changed
+
+- Sounds, Music and Start with Windows moved into **Settings** in console mode's quick menu.
 
 ### Fixed
 
