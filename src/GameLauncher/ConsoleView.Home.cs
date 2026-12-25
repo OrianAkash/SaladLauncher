@@ -121,6 +121,7 @@ public sealed partial class ConsoleView
         if (entering && Animate) RiseShelf();
         else if (_rowWaits) HideRow(); // the opening is still on
         ShowFocusedGame(immediate: true);
+        FollowLight();
     }
 
     private const int RowTiles = 13; // as many as the screen shows
@@ -267,6 +268,7 @@ public sealed partial class ConsoleView
             }
         }
         ShowFocusedGame(immediate: false);
+        FollowLight();
     }
 
     /// <summary>At either end the row gives a little and comes back, so the press is felt rather than ignored.</summary>
@@ -347,7 +349,7 @@ public sealed partial class ConsoleView
     // fades in over it; a game Steam doesn't sell keeps its banner. While the row is moving quickly only the game
     // you stop on is loaded. Pictures are decoded at the screen's width (sharp on a TV, no bigger than that), and a
     // screenshot with black film bars is shown past them, so the picture fills the screen and not the bars.
-    // Between changes nothing moves (a picture that kept moving would cost the compositor a frame every refresh).
+    // Between changes the picture holds still (one that kept moving would cost the compositor a frame every refresh).
     // The slideshow waits while a game is running or the window is behind another; with Windows animations off
     // pictures only fade.
 
@@ -476,6 +478,7 @@ public sealed partial class ConsoleView
     /// <summary>The slideshow runs only on Home, awake, with more than one picture.</summary>
     private void RefreshSlideshow()
     {
+        FollowLight(); // waits for the same things
         var run = _awake && !_idle && (!_library || _pageGame is not null) && _scenes.Count > 1 && Visibility == Visibility.Visible;
         if (!run) { _sceneTimer?.Stop(); return; }
         if (_sceneTimer is null)

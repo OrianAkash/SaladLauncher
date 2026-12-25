@@ -115,6 +115,7 @@ public sealed partial class ConsoleView
         LibraryGrid.SelectedIndex = _gridIndex;
         _settingGrid = false;
         LibraryGrid.ScrollIntoView(_libraryGames[_gridIndex]);
+        FollowLight();
     }
 
     private void LibraryGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)

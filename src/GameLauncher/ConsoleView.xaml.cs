@@ -71,7 +71,8 @@ internal partial interface IConsoleHost
 /// ConsoleView.Pc.cs, sound output, HDR and updates), ConsoleView.Pad.cs (pages over the page, and how the controller in use
 /// names its buttons), ConsoleView.GamePage.cs and ConsoleView.Pictures.cs (a game's own page), ConsoleView.Achievements.cs,
 /// ConsoleView.Starting.cs (from Play until the game is on screen), ConsoleView.Running.cs (home while a game runs),
-/// ConsoleView.Intro.cs (the opening) and ConsoleView.Idle.cs (nobody is there).
+/// ConsoleView.Light.cs (light over the cover under the highlight), ConsoleView.Intro.cs (the opening) and
+/// ConsoleView.Idle.cs (nobody is there).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
 {
@@ -667,6 +668,7 @@ public sealed partial class ConsoleView : UserControl
             _settingGrid = false;
         }
         else if (_zone == Zone.Grid) SelectGrid(_gridIndex);
+        FollowLight();
     }
 
     // ---------- Top bar ----------
