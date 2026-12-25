@@ -132,7 +132,7 @@ public sealed partial class ConsoleView
     private void OpenGamePage(Game game)
     {
         if (_pageGame is not null || _start is not null) return;
-        if (_pageRoot is null) MakeGamePage();
+        if (_pageRoot is null) MakeGamePage(game);
         _page ??= new Overlay("Game", GamePageInput, CloseGamePage);
         _pageGame = game;
         OpenOverlay(_page);
@@ -287,7 +287,7 @@ public sealed partial class ConsoleView
 
     // ---------- What is on it ----------
 
-    private void MakeGamePage()
+    private void MakeGamePage(Game first)
     {
         _pageRoot = new Grid { Visibility = Visibility.Collapsed };
 
@@ -355,14 +355,14 @@ public sealed partial class ConsoleView
             Orientation = Orientation.Horizontal, Spacing = TileGap, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(96, 0, 0, TilesBottom),
         };
-        foreach (var row in _pageRows) _pageTiles.Children.Add(MakePageTile(row));
+        foreach (var row in _pageRows) _pageTiles.Children.Add(MakePageTile(row, first));
         _pageRoot.Children.Add(_pageTiles);
         PageLayer.Children.Add(_pageRoot);
     }
 
-    private Border MakePageTile(GamePageRow row)
+    private Border MakePageTile(GamePageRow row, Game first)
     {
-        row.Icon = MakeIcon(row.Glyph(_pageGame!), 25);
+        row.Icon = MakeIcon(row.Glyph(first), 25);
         (row.Icon.HorizontalAlignment, row.Icon.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
         row.Label = PageWords(row.Text, 21, strong: true);
         row.Says = PageWords("", 17);
