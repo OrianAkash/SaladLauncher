@@ -13,7 +13,7 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 - Hours played. Games you start from Salad Launcher are timed, and what Steam and Epic already counted is read from their files on your PC.
 - Favorites come right after the game you played last in console mode's home row. Add one on its page there, or with a right click on the desktop.
 - Achievements in console mode, for all your games in one place (**Achievements** in the quick menu) and for each game (the trophy next to Play). They come from what Steam, Ubisoft Connect, GOG Galaxy, the EA app and the Xbox app keep on your PC. Epic Games and Battle.net keep nothing there, so theirs can't be shown.
-- Light glides over the cover you're on in console mode, in the home row and in the library, like light on a glossy box. It is a little different every time.
+- A soft shine glides over the cover you're on in console mode, from the top left corner to the bottom right one, in the home row and in the library.
 - Console mode opens with a short animation and a sound of its own, the first time after the launcher started. Any button skips it, and **Startup animation** turns it off.
 - After two minutes without a press, console mode's menus fade away and leave your games' pictures, a clock and the music. Any button brings them back. **Idle screen** turns it off.
 - **Sleep when idle** in console mode puts the PC to sleep after 15 minutes to 2 hours without a press, with a minute's notice. It is off until you pick a time, and it waits while a game is open or something else keeps the PC awake, such as a film or a download.
