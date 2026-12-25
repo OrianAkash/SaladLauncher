@@ -4,10 +4,12 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-25
+
 ### Added
 
-- The Xbox button, or the PS button on a PlayStation controller, brings console mode's home screen up over a game while the game stays open. **Resume** goes back into it and **Close game** closes it (it asks first). From there you can also change the volume, look through your library or put the PC to sleep. Playing another game asks to close the open one first. A game you started somewhere else is found too.
-- PlayStation controllers work in console mode, by cable or Bluetooth, without another program: DualSense, DualSense Edge and DualShock 4. The on screen keyboard shows the buttons of the controller you hold.
+- The Xbox button, or the PS button on a PlayStation controller, brings console mode's home screen up over a game while the game stays open. **Resume** goes back into it and **Close game** closes it (it asks first). From there you can also change the volume, look through your library or put the PC to sleep. Playing another game asks to close the open one first. A game you started somewhere else is found too. Some games keep listening to the controller while you're on the home screen, so pause first.
+- PlayStation controllers work in console mode, by cable or Bluetooth, without another program: DualSense, DualSense Edge and DualShock 4. The on screen keyboard shows the buttons of the controller you hold. This was built without a real PlayStation controller at hand, so please open an issue if yours does something odd.
 - Your controller gives a short, light tick when you reach the end of a row in console mode, and a longer one when a game starts. **Vibration** in the quick menu's settings turns it off.
 - Every game has a page of its own in console mode: press **X** on it, or the round button next to Play. It shows how long you played it, and you can make it a favorite, set Turbo and the FPS counter for it, pick another cover or banner, or hide it, all with the controller. Hidden games come back from **Hidden games** in the quick menu's settings.
 - Hours played. Games you start from Salad Launcher are timed, and what Steam and Epic already counted is read from their files on your PC.
@@ -27,7 +29,7 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ### Fixed
 
-- Steam games that show one empty frame and then load, such as Death Stranding 2 and Phantom Blade Zero, no longer leave you with a black screen for seconds when you start them in console mode. Their picture stays until they really draw, as it already did for games from other stores.
+- Some Steam games show one empty frame and then load, such as Death Stranding 2 and Phantom Blade Zero, which left you with a black screen for seconds when you started them in console mode. The game's picture now stays until frames keep coming, as it already did for games from other stores.
 
 ## [1.6.1] - 2026-12-25
 
@@ -129,7 +131,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.0...v1.5.1
