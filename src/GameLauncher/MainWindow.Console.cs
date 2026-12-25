@@ -173,6 +173,8 @@ public sealed partial class MainWindow : IConsoleHost
 
     public bool Animate => _animate;
 
+    public bool PadRepeats => _pad is { Repeating: true };
+
     public bool ConsoleTurbo
     {
         get => _consoleTurbo;
