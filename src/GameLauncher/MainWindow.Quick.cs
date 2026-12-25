@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         _quick?.CloseForGood(); // or the launcher would run on without a window
         _quick = null;
         if (_inConsole) DoNotDisturb.End().Wait(1000); // its guard would do it too, a moment later
+        Playtime.Shutdown();
         FrameRate.Shutdown(); // the FPS counter goes with the launcher, and its session with it
         App.Note($"closed after {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalSeconds:0} s", wait: true);
     }

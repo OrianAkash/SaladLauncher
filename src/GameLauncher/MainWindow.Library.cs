@@ -32,6 +32,8 @@ public sealed partial class MainWindow
                 "Remove" => g.IsAdded,
                 "Hide" => !g.Hidden,
                 "Unhide" => g.Hidden,
+                "Favorite" => !g.Hidden && !g.Favorite,
+                "Unfavorite" => g.Favorite,
                 _ => true,
             } ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -59,9 +61,10 @@ public sealed partial class MainWindow
         SaveLibrary();
         RebuildSourceBar();
         ApplyFilter(keepSelection: true);
+        if (hidden) _hiddenUndo.Push(game);
+        if (_inConsole) { ConsoleGamesChanged(); return; } // it says so itself
         if (hidden)
         {
-            _hiddenUndo.Push(game);
             ShowToast($"Hid {game.Name}", "You can bring it back later from Settings", InfoBarSeverity.Informational,
                       undo: () => { if (game.Hidden && _games.Contains(game)) SetHidden(game, false); });
         }

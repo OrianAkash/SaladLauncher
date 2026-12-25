@@ -44,16 +44,27 @@ public sealed partial class ConsoleView
     private int _shelfIndex;
     private bool _shelfStale;
 
-    private IEnumerable<Game> ShelfGames() => _host.ConsoleGames.Take(ShelfSize);
+    /// <summary>The game played last, then the favorites, then the others, each by when they were last played. A favorite is
+    /// always in the row, so with many of them it gets longer.</summary>
+    private List<Game> ShelfGames()
+    {
+        var games = _host.ConsoleGames; // the one played last is first
+        var last = games.Count > 0 && games[0].LastPlayed is not null ? games[0] : null;
+        var favorites = games.Where(g => g.Favorite && g != last).ToList();
+        var others = games.Where(g => !g.Favorite && g != last);
+        return (last is null ? favorites : favorites.Prepend(last)).Concat(others)
+            .Take(Math.Max(ShelfSize, favorites.Count + (last is null ? 0 : 1))).ToList();
+    }
 
     private Game? FocusedShelfGame => _shelfIndex < _shelf.Count ? _shelf[_shelfIndex].Game : null;
 
     /// <summary>The row, made again (it is a dozen small tiles). <paramref name="entering"/>: rise in one after another.</summary>
     private void BuildShelf(int focus, bool entering)
     {
+        GamePageFollows();
         Shelf.Children.Clear();
         _shelf.Clear();
-        var games = ShelfGames().ToList();
+        var games = ShelfGames();
         var i = 0;
         foreach (var game in games.Cast<Game?>().Append(null))
         {
@@ -153,7 +164,8 @@ public sealed partial class ConsoleView
                 MaxLines = 5, Foreground = White, IsTextScaleFactorEnabled = false,
             });
         tile.Children.Add(new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)) });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, game.Name);
+        if (game.Favorite) tile.Children.Add(CornerMark("\uE735", 24, 6));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, game.Favorite ? $"{game.Name}, favorite" : game.Name);
         return tile;
     }
 
@@ -196,6 +208,7 @@ public sealed partial class ConsoleView
                 UiSound.Play(UiSound.Kind.Move);
                 break;
             case Pad.A: ActivateShelf(); break;
+            case Pad.X when FocusedShelfGame is { } game: OpenGamePage(game); break;
         }
     }
 
@@ -209,6 +222,7 @@ public sealed partial class ConsoleView
                 UiSound.Play(pad == Pad.B ? UiSound.Kind.Back : UiSound.Kind.Move);
                 break;
             case Pad.A: ActivatePlayRow(); break;
+            case Pad.X when FocusedShelfGame is { } game: OpenGamePage(game); break;
             case Pad.Left or Pad.Right when ShownInfoActions is { Count: > 0 } more:
                 var next = _playIndex + (pad == Pad.Left ? -1 : 1);
                 if (next < 0 || next > more.Count) { UiSound.Play(UiSound.Kind.Bump); return; }
@@ -304,8 +318,8 @@ public sealed partial class ConsoleView
             RefreshRunning(); // Play or Resume, and since when
         }
         RefreshInfoActions();
-        ShowArt(game, immediate);
-        ShowWash(game);
+        ShowArt(_pageGame ?? game, immediate); // a game's page is over the row, and the screen is that game's
+        ShowWash(_pageGame ?? game);
         if (!_library) PickMusicSoon();
     }
 
@@ -388,6 +402,8 @@ public sealed partial class ConsoleView
     /// <summary>The scenes already here, and the rest asked for once the row has rested on the game a moment.</summary>
     private void LoadScenes(Game game)
     {
+        // A banner you picked yourself comes before the store's screenshots.
+        if (GameLibrary.OwnPicture(game, banner: true) is { } own) _scenes.Add(new ArtLibrary.Scene(own, 0));
         if (ArtLibrary.KnownScenes(game.Id) is { } known)
         {
             _scenes.AddRange(known.Scenes);
@@ -445,13 +461,13 @@ public sealed partial class ConsoleView
     private void ShowScene(int index, bool slow)
     {
         _sceneIndex = index;
-        ShowPicture(_scenes[index].File, Kind.Scene, slow, _scenes[index].Bars);
+        ShowPicture(_scenes[index].File, _scenes[index].File == _artNext?.HeroPath ? Kind.Banner : Kind.Scene, slow, _scenes[index].Bars);
     }
 
     /// <summary>The slideshow runs only on Home, awake, with more than one picture.</summary>
     private void RefreshSlideshow()
     {
-        var run = _awake && !_library && _scenes.Count > 1 && Visibility == Visibility.Visible;
+        var run = _awake && (!_library || _pageGame is not null) && _scenes.Count > 1 && Visibility == Visibility.Visible;
         if (!run) { _sceneTimer?.Stop(); return; }
         if (_sceneTimer is null)
         {
@@ -528,8 +544,9 @@ public sealed partial class ConsoleView
     {
         if (ShadeUnder.OpacityTransition?.Duration != over) ShadeUnder.OpacityTransition = new ScalarTransition { Duration = over };
         if (WashLayer.OpacityTransition?.Duration != over) WashLayer.OpacityTransition = new ScalarTransition { Duration = over };
-        ShadeUnder.Opacity = full ? FullShade : 1;
-        WashLayer.Opacity = full ? FullWash : 1;
+        _shadeFull = full;
+        ShadeUnder.Opacity = !full ? 1 : _pageGame is null ? FullShade : PageShade;
+        WashLayer.Opacity = !full ? 1 : _pageGame is null ? FullWash : PageWash;
     }
 
     private async void Reveal(Image image)
@@ -687,7 +704,7 @@ public sealed partial class ConsoleView
     {
         if (!PcControls.Settings.Music || !_awake || _running is not null || Visibility != Visibility.Visible) return;
         var ticket = ++_musicTicket;
-        var game = _library ? null : FocusedShelfGame;
+        var game = _pageGame ?? (_library ? null : FocusedShelfGame);
         var track = game is null ? null : await GameMusic.TrackAsync(game);
         if (ticket != _musicTicket || !_awake || _running is not null || !PcControls.Settings.Music) return;
         ConsoleMusic.Play(track ?? ConsoleMusic.Theme);
