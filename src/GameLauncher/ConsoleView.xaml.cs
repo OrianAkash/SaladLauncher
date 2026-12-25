@@ -101,6 +101,7 @@ public sealed partial class ConsoleView : UserControl
         AddCloseAction(); // the buttons after Play, in this order
         BuildAchievements();
         SetUpGamePage();
+        _settingsMenu.Add(VersionRow()); // the last line there, after Hidden games
         FollowMusicApps();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };

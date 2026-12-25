@@ -171,7 +171,6 @@ public sealed partial class ConsoleView
                 },
             });
         AddIdleSettings(); // ConsoleView.Idle.cs
-        _settingsMenu.Add(VersionRow());
 
         _powerMenu.Add(
             new MenuRow("\uE708", "Sleep") { Act = () => AskPower(PcControls.Power.Sleep) },

@@ -143,6 +143,7 @@ public sealed partial class ConsoleView
     private MenuRow UpdateRow() => new("\uE896", () => $"Update to {_host.UpdateReady}")
     {
         Shown = () => _host.UpdateReady is not null,
+        Blocked = () => _running is not null, // it would restart with a game open
         Act = AskUpdate,
     };
 
@@ -150,6 +151,7 @@ public sealed partial class ConsoleView
     private MenuRow VersionRow() => new("\uE946", $"Version {Updater.Version}")
     {
         Rule = true,
+        Blocked = () => _host.UpdateReady is not null && _running is not null,
         Value = () => _host.UpdateReady is { } ready ? $"{ready} is ready" : _updateSays,
         Act = () =>
         {
