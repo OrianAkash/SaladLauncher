@@ -28,10 +28,10 @@ public sealed partial class MainWindow
     private void SetUpUpdates()
     {
         UpdateButton.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
-        Activated += (_, e) =>
+        FrontChanged += active =>
         {
-            _windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (!_windowActive) return;
+            _windowActive = active;
+            if (!active) return;
             if (_updateCheckDue) _ = CheckForUpdateAsync(asked: false);
             AnnounceUpdate();
         };

@@ -17,6 +17,8 @@ namespace GameLauncher;
 /// screen fades up out of that.
 /// The game is started at the same moment as ever; the screen only covers the wait. One game at a time: until it is
 /// there, the controller does nothing but B, which goes back.
+/// A game that was left that way, or that takes too long, isn't forgotten: it is waited for quietly, and has Resume and
+/// Close game the moment it opens after all. One that never comes says so, and offers to try again.
 /// </summary>
 public sealed partial class ConsoleView
 {
@@ -26,6 +28,8 @@ public sealed partial class ConsoleView
     private GameStart? _follow; // the game that is on screen now, until it closed and we are back
     private bool _curtain;
     private Game? _startGame;
+    private Game? _pending; // left or given up on while it was starting: it may still open (_follow waits for it)
+    private Game? _failed;  // the question on screen is about this one: it didn't start
     private int _startTicket;
 
     /// <summary>Starts a game: the button gives, a small chime, the music bows out under it, and the loading screen.</summary>
@@ -35,10 +39,14 @@ public sealed partial class ConsoleView
         Pulse(pressed ?? PlayButton);
         if (IsRunning(game)) { Resume(); return; }
         if (_running is { } running) { AskToClose(running, then: game); return; }
+        var again = _pending?.Id == game.Id;
+        if (_pending is { } pending && !again && _follow is { MayStillOpen: true }) { AskToClose(pending, then: game); return; }
+        var onItsWay = again && _follow is { Started: true }; // it was left while it was starting, and is on its way already
         UiSound.Play(UiSound.Kind.Launch);
         Sleep(0.9);
         _shelfStale = true;
         var start = ShowStart(game);
+        if (onItsWay) return;
         if (await _host.PlayFromConsole(game) is not null) start.Stop(); // the message over the screen says why
     }
 
@@ -48,11 +56,12 @@ public sealed partial class ConsoleView
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
         void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });
-        return start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game),
+        return start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game), viaStore: game.LaunchTarget.Contains("://", StringComparison.Ordinal),
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
             again: () => OnScreen(() => _host.AskAgain(game)),
+            opened: there => After(() => OpenedAfterAll(game, there)),
             behind: on => After(() =>
             {
                 if (on) SetRunning(game); // also when it was gone, and only made a new window
@@ -68,6 +77,7 @@ public sealed partial class ConsoleView
     {
         _follow?.Stop(replaced: true);
         _follow = null;
+        _pending = null;
         Curtain(false, 0);
         var start = _start = MakeStart(game);
         _startGame = game;
@@ -126,24 +136,60 @@ public sealed partial class ConsoleView
         FadeTo(StartNote, 0.88f, 300, from: 0);
     }
 
-    /// <summary>B: back to the row. The game may still come up by itself.</summary>
+    /// <summary>B: back to the row. The game may still come up by itself, and then it is there to go to (or to close).</summary>
     private void LeaveStart()
     {
         if (_start is null) return;
         UiSound.Play(UiSound.Kind.Back);
-        _start.Stop();
+        _start.Leave();
     }
 
     /// <summary>The game is on screen with the launcher right behind it, or it isn't coming.</summary>
     private void StartOver(GameStart.End end)
     {
-        _follow = _start;
+        if (_start is not { } start) return;
+        var game = _startGame;
+        _follow = start;
         _start = null;
-        if (_follow is { HasWindow: true }) SetRunning(_startGame);
+        if (start.HasWindow) SetRunning(game);
+        else if (start.WaitsOn) _pending = game;
         _host.StartOver();
         // Behind the game nobody sees it go.
         HideStart(instant: end == GameStart.End.Playing);
+        if (!_windowActive && start.ScreenIsOurs) _host.TakeFront(); // left with the picture up: home is what comes after it
         WindowActive(_windowActive);
+        if (game is null || start.HasWindow) return;
+        if (end is GameStart.End.NeverStarted or GameStart.End.Closed || (end == GameStart.End.TooSlow && start.ScreenIsOurs)) SayNotStarted(game, end);
+    }
+
+    // ---------- It didn't start, or opens after all ----------
+
+    private void SayNotStarted(Game game, GameStart.End end)
+    {
+        if (_start is not null || _running is not null || Visibility != Visibility.Visible) return;
+        CloseMenu(instant: true);
+        Ask($"{game.Name} didn't start", end switch
+        {
+            GameStart.End.Closed => "It closed again before it was on screen",
+            GameStart.End.TooSlow => "It is running, but nothing of it has come up",
+            _ => "Nothing of it has opened yet",
+        }, "Try again", async () =>
+        {
+            // What hangs has to go first, or the game would only find itself running already.
+            if (_pending?.Id == game.Id && _follow is { Started: true } stuck) await stuck.CloseAsync();
+            Play(game);
+        }, no: "Back", pick: 0);
+        _failed = game;
+    }
+
+    /// <summary>The game that was left while it was starting has a window now. <paramref name="there"/> false: that was its own
+    /// launcher, which is gone, and the game is still to come.</summary>
+    private void OpenedAfterAll(Game game, bool there)
+    {
+        _pending = there ? null : game;
+        if (there && _failed is not null) CloseAsk();
+        SetRunning(there ? game : null);
+        if (_windowActive && !_library && _overlays.Count == 0 && !_menuOpen && !_askOpen && _zone is Zone.Shelf or Zone.Play) RefreshFocus();
     }
 
     /// <summary>Black over everything while the game is in front of it, so what shows the moment the game closes is black.</summary>
@@ -174,6 +220,7 @@ public sealed partial class ConsoleView
     private void FollowOver()
     {
         _follow = null;
+        _pending = null;
         SetRunning(null);
         _host.StartOver();
         if (!_windowActive) WindowActive(false);

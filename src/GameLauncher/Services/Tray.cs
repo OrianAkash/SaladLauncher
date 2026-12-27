@@ -18,6 +18,8 @@ internal sealed unsafe partial class Tray : IDisposable
     /// <summary>The shortcut, or Quick launch in the menu.</summary>
     public event Action? QuickAsked;
     public event Action? QuitAsked;
+    /// <summary>The PC woke up. Here because this window is always there and hears it.</summary>
+    public event Action? Woke;
 
     public const uint StartedAgainMessage = WmApp + 2;
     private const uint IconMessage = WmApp + 1;
@@ -169,6 +171,9 @@ internal sealed unsafe partial class Tray : IDisposable
                             break;
                     }
                     return 0;
+                case 0x0218: // WM_POWERBROADCAST
+                    if (wParam == 0x12 /* PBT_APMRESUMEAUTOMATIC: after any sleep, once */) tray.Raise(tray.Woke);
+                    return 1;
                 case var m when m == tray._taskbarCreated && m != 0: // Explorer started (again): its tray is empty
                     tray.AddIcon();
                     break;

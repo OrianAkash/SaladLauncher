@@ -86,7 +86,7 @@ public sealed partial class ConsoleView
         if (empty)
         {
             LibraryEmptyTitle.Text = _searching ? $"Nothing matches “{_query.Trim()}”" : "No games here";
-            LibraryEmptyBody.Text = _searching ? $"Press {NameOf(Pad.B)} to clear the search" : "Rescan from desktop mode to find new games";
+            LibraryEmptyBody.Text = _searching ? $"Press {NameOf(Pad.B)} to clear the search" : $"Press {NameOf(Pad.Menu)} and open Settings to look for new games";
         }
     }
 

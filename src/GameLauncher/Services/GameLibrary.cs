@@ -32,6 +32,11 @@ public static class GameLibrary
         return [];
     }
 
+    /// <summary>Whether two lists say the same about the same games, in the same order.</summary>
+    public static bool Same(List<Game> one, List<Game> other) =>
+        one.Count == other.Count && JsonSerializer.SerializeToUtf8Bytes(one, GameJsonContext.Default.ListGame).AsSpan()
+            .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(other, GameJsonContext.Default.ListGame));
+
     public static void SaveCache(IEnumerable<Game> games)
     {
         lock (SaveLock)
@@ -61,7 +66,7 @@ public static class GameLibrary
             catch (Exception e)
             {
                 lock (errors) errors.Add($"{s.Source}: {e.Message}");
-                return new List<Game>();
+                return previous.Where(g => g.Source == s.Source && !g.IsAdded).ToList(); // not gone, only not read this time
             }
         })).ToArray();
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);

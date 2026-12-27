@@ -33,6 +33,10 @@ internal partial interface IConsoleHost
     void PlayedNow(Game game);
     /// <summary>Something that went wrong, over the screen for a moment.</summary>
     void ShowMessage(string title, string text);
+    /// <summary>Looks for games installed or removed meanwhile: how many are new, or null when some store could not be read.</summary>
+    Task<int?> LookForGames();
+    /// <summary>Everything the launcher changed on the PC (Turbo, notifications) goes back, before the PC restarts or shuts down.</summary>
+    Task PutBack();
     /// <summary>The launcher's window.</summary>
     nint Window { get; }
     /// <summary>What is drawn in the window at a fraction of its size, while a game covers it, or at its own again. The
@@ -74,8 +78,8 @@ internal partial interface IConsoleHost
 /// ConsoleView.Pc.cs, sound output, HDR and updates), ConsoleView.Pad.cs (pages over the page, and how the controller in use
 /// names its buttons), ConsoleView.GamePage.cs and ConsoleView.Pictures.cs (a game's own page), ConsoleView.Achievements.cs,
 /// ConsoleView.Starting.cs (from Play until the game is on screen), ConsoleView.Running.cs (home while a game runs),
-/// ConsoleView.Light.cs (light over the cover under the highlight), ConsoleView.Intro.cs (the opening) and
-/// ConsoleView.Idle.cs (nobody is there).
+/// ConsoleView.Light.cs (light over the cover under the highlight), ConsoleView.Intro.cs (the opening),
+/// ConsoleView.Idle.cs (nobody is there) and ConsoleView.Message.cs (what went wrong).
 /// </summary>
 public sealed partial class ConsoleView : UserControl
 {
@@ -105,7 +109,7 @@ public sealed partial class ConsoleView : UserControl
         AddCloseAction(); // the buttons after Play, in this order
         BuildAchievements();
         SetUpGamePage();
-        _settingsMenu.Add(VersionRow()); // the last line there, after Hidden games
+        _settingsMenu.Add(LookRow(), VersionRow()); // the last lines there, after Hidden games
         FollowMusicApps();
         PlayButton.Loaded += (_, _) => PlayButton.CenterPoint = new Vector3((float)PlayButton.ActualWidth / 2, 32, 0);
         ShelfRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
@@ -122,6 +126,8 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>Console mode opens: the latest games, the highlight on the first, everything fresh.</summary>
     internal void Enter()
     {
+        _entered++;
+        if (Visibility == Visibility.Visible) LetGoOfGame(); // it was still on its way out
         Visibility = Visibility.Visible;
         _awake = false; // woken below, once the row is in
         _windowActive = true;
@@ -170,7 +176,9 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>Back to the desktop: a quick fade, then out of the way (collapsed, so it costs nothing).</summary>
     internal async Task LeaveAsync()
     {
+        var time = _entered;
         StopClock();
+        CloseMessage(instant: true);
         _start?.Stop();
         _follow?.Stop();
         Sleep(0.16);
@@ -182,13 +190,22 @@ public sealed partial class ConsoleView : UserControl
         fade.Duration = TimeSpan.FromMilliseconds(160);
         stage.StartAnimation("Opacity", fade);
         await Task.Delay(170);
+        if (time != _entered) return; // it was opened again meanwhile
         Visibility = Visibility.Collapsed;
+        LetGoOfGame();
+        LeavePictures();
+    }
+
+    private int _entered; // how often console mode was opened
+
+    /// <summary>Nothing of a game that was starting or open stays on screen.</summary>
+    private void LetGoOfGame()
+    {
         _start = _follow = null;
-        _running = null;
+        _running = _pending = null;
         _closing = false;
         Curtain(false, 0);
         HideStart(instant: true);
-        LeavePictures();
     }
 
     private bool _windowActive = true;
@@ -215,6 +232,7 @@ public sealed partial class ConsoleView : UserControl
         }
         SetPointer(visible: !_padInUse);
         Focus(FocusState.Programmatic);
+        SeeMessage();
         RefreshStatus();
         // Back from a game: it is the most recent now, so the row starts with it.
         if (_shelfStale)
@@ -230,8 +248,11 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>A game is starting, or has just closed: the controller works whichever window has the front.</summary>
     internal bool Starting => _start is not null || _follow is { Back: true };
 
+    /// <summary>A game is starting, or open.</summary>
+    internal bool GameOn => _start is not null || _running is not null;
+
     /// <summary>The game that was started closed (maybe before it was ever on screen).</summary>
-    internal void GameClosed() => _start?.Stop();
+    internal void GameClosed() => _start?.GiveUp();
 
     /// <summary>The library changed under console mode (a scan finished, art arrived, a game was played).</summary>
     internal void GamesChanged()
@@ -267,12 +288,14 @@ public sealed partial class ConsoleView : UserControl
         if (pad == Pad.Home)
         {
             _padInUse = true;
+            MessageTakes(pad);
             if (!_windowActive || !OnlyWoke(fromPad)) HomeButton();
             return;
         }
         if (_resuming) return;
         if (fromPad) PadUsed();
         if (OnlyWoke(fromPad)) return;
+        if (MessageTakes(pad)) return;
         if (_start is not null)
         {
             if (pad == Pad.B) LeaveStart();

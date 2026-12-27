@@ -110,6 +110,7 @@ public sealed partial class ConsoleView
         var found = await Task.Run(() => GameStart.FindOpenGame(games, front));
         if (found is not { } open || _running is not null || _start is not null || Visibility != Visibility.Visible) return;
         _follow?.Stop(replaced: true);
+        _pending = null;
         _follow = MakeStart(open.Game);
         _follow.Attach(open.Window);
         _host.PlayedNow(open.Game);
@@ -141,10 +142,24 @@ public sealed partial class ConsoleView
 
     /// <param name="then">What the game is closed for, if anything: the other game to play.</param>
     private void AskToClose(Game game, Game? then) => Ask(
-        then is null ? $"Close {game.Name}" : $"Close {game.Name} first", "Anything you haven't saved is lost",
+        then is null ? $"Close {game.Name}" : $"Close {game.Name} first", IsRunning(game) ? "Anything you haven't saved is lost" : "It is still starting",
         then is null ? "Close game" : "Close and play", async () =>
         {
-            if (_follow is not { } follow || _closing || !IsRunning(game)) return;
+            if (then is not null && _pending?.Id == game.Id && _follow is { } waiting)
+            {
+                // Not on screen yet, so there is nothing to save: it ends on its own while the other one starts.
+                if (!SameFolder(game, then)) waiting.CloseWhenSeen();
+                else waiting.Stop(replaced: true);
+                _follow = null;
+                _pending = null;
+                Play(then);
+                return;
+            }
+            if (_follow is not { } follow || _closing || !IsRunning(game))
+            {
+                if (then is not null && _running is null) Play(then); // it closed by itself while this was asked
+                return;
+            }
             _closing = true;
             RefreshRunning();
             FocusRunning();
@@ -160,4 +175,9 @@ public sealed partial class ConsoleView
             RefreshFocus();
             if (then is not null) Play(then);
         });
+
+    /// <summary>One of the two is inside the other's folder (an emulator's games), so they can't be told apart.</summary>
+    private static bool SameFolder(Game one, Game other) =>
+        Turbo.GameFolder(one) is not { } a || Turbo.GameFolder(other) is not { } b
+        || $"{a}\\".StartsWith($"{b}\\", StringComparison.OrdinalIgnoreCase) || $"{b}\\".StartsWith($"{a}\\", StringComparison.OrdinalIgnoreCase);
 }

@@ -135,6 +135,34 @@ public sealed partial class ConsoleView
         LookAtPc(); // a look from before the switch may still be on its way, and a screen that restarts can take its sound along
     }
 
+    // ---------- New games ----------
+
+    private string _lookSays = ""; // what came out of it, while Settings stays open
+    private bool _looking;
+
+    /// <summary>In Settings: looks through the stores for games installed or removed meanwhile. Console mode does it by itself
+    /// too (MainWindow.LookSoon), for the one that was installed just now.</summary>
+    private MenuRow LookRow() => new("\uE72C", "Look for new games") { Rule = true, Value = () => _lookSays, Act = LookForGames };
+
+    private async void LookForGames()
+    {
+        if (_looking) { UiSound.Play(UiSound.Kind.Bump); return; }
+        _looking = true;
+        UiSound.Play(UiSound.Kind.Accept);
+        Say("Looking");
+        var started = Environment.TickCount64;
+        var found = await _host.LookForGames();
+        await Task.Delay((int)Math.Max(0, 500 - (Environment.TickCount64 - started))); // or it only flashes
+        _looking = false;
+        Say(found switch { null => "Could not check all", 0 => "Nothing new", 1 => "1 new game", { } n => $"{n} new games" });
+
+        void Say(string text)
+        {
+            _lookSays = text;
+            MenuChanged();
+        }
+    }
+
     // ---------- Updates ----------
 
     private string _updateSays = ""; // what came out of the last check, while Settings stays open
@@ -150,7 +178,6 @@ public sealed partial class ConsoleView
     /// <summary>In Settings: the version in use. A looks for a newer one, and says at the end of the line what came out.</summary>
     private MenuRow VersionRow() => new("\uE946", $"Version {Updater.Version}")
     {
-        Rule = true,
         Blocked = () => _host.UpdateReady is not null && _running is not null,
         Value = () => _host.UpdateReady is { } ready ? $"{ready} is ready" : _updateSays,
         Act = () =>

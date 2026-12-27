@@ -81,6 +81,7 @@ public sealed partial class MainWindow : Window
         SetUpTopBar();
         SetUpUpdates();
         SetUpConsole();
+        WatchFront();
         SetUpQuickLaunch();
 
         // First frame: show whatever the last scan found. No disk walking yet.
@@ -154,9 +155,10 @@ public sealed partial class MainWindow : Window
 
     // ---------- Scanning ----------
 
-    private async Task RescanAsync(bool quiet)
+    /// <returns>How many games are new, and how many stores could not be read. Null when one is on already.</returns>
+    private async Task<(int New, int Failed)?> RescanAsync(bool quiet)
     {
-        if (_scanning) return;
+        if (_scanning) return null;
         _scanning = true;
         ShowScanning(true);
         var started = _lastScan = DateTime.Now;
@@ -177,17 +179,24 @@ public sealed partial class MainWindow : Window
             games = GameLibrary.Sort(games.Concat(_games.Where(g => g.IsAdded && !scanned.Contains(g))));
             var withArt = ArtLibrary.Apply(games).Count; // art found or made before: scanners report the game without it
             App.Note($"scan: {games.Count} games in {(DateTime.Now - started).TotalMilliseconds:0} ms, art put back on {withArt}{(errors.Count > 0 ? ", errors: " + string.Join("; ", errors) : "")}");
-            _games = games;
-            RebuildSourceBar();
-            ApplyFilter(keepSelection: true);
-            ConsoleGamesChanged();
-            _quick?.GamesChanged();
-            _ = Task.Run(() => GameLibrary.SaveCache(games));
+            var fresh = games.Count(g => !now.ContainsKey(g.Id));
+            // Console mode looks by itself every now and then, mostly for nothing: then nothing on screen is made again.
+            if (_inConsole && GameLibrary.Same(_games, games)) games = _games;
+            else
+            {
+                _games = games;
+                RebuildSourceBar();
+                ApplyFilter(keepSelection: true);
+                ConsoleGamesChanged();
+                _quick?.GamesChanged();
+                _ = Task.Run(() => GameLibrary.SaveCache(games));
+            }
             _ = FillArtAsync(askAgain: !quiet); // anything still missing, in the background (Rescan asks Steam afresh)
             // Each cover's colors read ahead, so a click finds them ready (only new pictures are read).
             _ = Palette.WarmAsync(games.Where(g => !g.Hidden).Select(g => g.CoverPath ?? g.HeroPath).OfType<string>().ToList());
 
-            if (errors.Count > 0)
+            if (errors.Count > 0 && quiet && _inConsole) { } // nobody asked, and nobody on the couch can do anything about it
+            else if (errors.Count > 0)
                 ShowToast("Some launchers could not be scanned", string.Join("\n", errors.Select(Plain)), InfoBarSeverity.Warning);
             else if (!quiet)
             {
@@ -197,6 +206,7 @@ public sealed partial class MainWindow : Window
                                                 : $"Scan took {Game.Plural((int)Math.Round(took.TotalSeconds), "second")}",
                           InfoBarSeverity.Success);
             }
+            return (fresh, errors.Count);
         }
         finally
         {
@@ -707,8 +717,8 @@ public sealed partial class MainWindow : Window
             var fps = FrameRate.Follow(game); // shows over the game once it draws, if the FPS counter is on
             var note = turbo?.Note is { } t && fps is not null ? $"{t}\n{fps}" : turbo?.Note ?? fps;
             _consoleWatch?.Cancel();
-            if (turbo is not null && Turbo.Active) AfterTurboLaunch();
-            else if (_inConsole) FollowForConsole(game);
+            if (turbo is { } on && !on.Begun.NoFolder && Turbo.Active) AfterTurboLaunch();
+            else if (_inConsole) FollowForConsole(game); // Turbo's watch of the game before this one goes on: it still has things to put back
             _games = GameLibrary.Sort(_games);
             _ = Task.Run(() => GameLibrary.SaveCache(_games));
             // Console mode says so in its own way, and stays where it is behind the game, ready for when it closes.
@@ -898,6 +908,13 @@ public sealed partial class MainWindow : Window
             _ => ("", "ToastInfoBrush"),
         };
         if (glyph is not null) ToastIcon.Glyph = glyph;
+        _toastSticky = severity is InfoBarSeverity.Error or InfoBarSeverity.Warning;
+        if (_inConsole && _console is not null)
+        {
+            // Large enough for the couch, and closed with the controller. What a button here would do waits for the desktop.
+            _console.Tell(title, message, ToastIcon.Glyph, (Brush)Root.Resources[brushKey], _toastSticky);
+            return;
+        }
         // A contrast theme: the theme's text color, like the rest of the toast.
         if (_highContrast) ToastIcon.ClearValue(IconElement.ForegroundProperty);
         else ToastIcon.Foreground = (Brush)Root.Resources[brushKey];
@@ -908,7 +925,6 @@ public sealed partial class MainWindow : Window
         ToastAction.Visibility = undo is null ? Visibility.Collapsed : Visibility.Visible;
         ToastAction.Content = action;
         ToolTipService.SetToolTip(ToastAction, action == "Undo" ? "Undo (Ctrl+Z)" : null);
-        _toastSticky = severity is InfoBarSeverity.Error or InfoBarSeverity.Warning;
         _toastLife = TimeSpan.FromMilliseconds(undo is null ? 4000 : 7000);
 
         _toastShown = true;
@@ -940,7 +956,7 @@ public sealed partial class MainWindow : Window
         _toastUndo = null;
         Toast.IsHitTestVisible = false;
         // Keyboard focus must not stay on a button that is going away.
-        if (_toastFocused) SearchBox.Focus(FocusState.Programmatic);
+        if (_toastFocused && !_inConsole) SearchBox.Focus(FocusState.Programmatic);
         _toastFocused = _toastPointerOver = false;
         AnimateToast(show: false);
         // Collapsed once it has faded, so Tab and Narrator don't find an invisible toast.

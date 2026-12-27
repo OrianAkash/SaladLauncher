@@ -614,8 +614,9 @@ public sealed partial class ConsoleView
     // ---------- Music: the focused game's own, else the launcher's theme ----------
     // Picked once the row has rested on a game for a moment, so moving along the row doesn't start and stop
     // pieces; between two games without music of their own the theme just carries on. The library is the
-    // theme's. Quiet while a game starts or runs, while the window is behind another (Services/ConsoleMusic.cs) and while
-    // another app plays music (ConsoleView.Now.cs).
+    // theme's. Quiet while a game starts or runs, while the window is behind another (Services/ConsoleMusic.cs), while
+    // another app plays music (ConsoleView.Now.cs), and once nobody has been there for a while: to Windows it is sound
+    // playing, which keeps the PC from going to sleep the way it is set up to (ConsoleView.Idle.cs).
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _musicWait;
     private int _musicTicket;
@@ -634,7 +635,7 @@ public sealed partial class ConsoleView
     }
 
     private bool MayPlayMusic =>
-        PcControls.Settings.Music && _awake && !_introOn && !_sleepSoon && _running is null && _othersPlay == false && Visibility == Visibility.Visible;
+        PcControls.Settings.Music && _awake && !_introOn && !_sleepSoon && !_musicRests && _running is null && _othersPlay == false && Visibility == Visibility.Visible;
 
     private async void PickMusic()
     {

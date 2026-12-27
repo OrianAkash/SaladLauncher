@@ -139,6 +139,7 @@ public sealed partial class ConsoleView
         {
             _startsWithWindows = PcControls.AtSignIn == PcControls.SignIn.Console;
             if (!_checkingUpdate) _updateSays = "";
+            if (!_looking) _lookSays = "";
         };
         _settingsMenu.Add(
             new MenuRow("\uE8D6", "Sounds")
@@ -521,17 +522,33 @@ public sealed partial class ConsoleView
     private Action? _askYes;
     private readonly List<Border> _askButtons = [];
 
+    /// <summary>Restarting and shutting down don't wait for apps that would rather stay open (nobody could answer them from
+    /// the couch), so the question says what that means, and the game goes first, the way Close game does it.</summary>
     private void AskPower(PcControls.Power action)
     {
+        var open = _running ?? (_follow is { Started: true } ? _pending : null);
+        var lost = open is null ? "Every open app closes, and anything not saved is lost"
+            : $"{open.Name} and every other open app close, and anything not saved is lost";
         var (title, body, go) = action switch
         {
             PcControls.Power.Sleep => ("Put the PC to sleep", "Your games and apps stay open", "Sleep"),
-            PcControls.Power.Restart => ("Restart the PC", "Apps still open will close, so save anything you are working on first", "Restart"),
-            _ => ("Shut down the PC", "Apps still open will close, so save anything you are working on first", "Shut down"),
+            PcControls.Power.Restart => ("Restart the PC", lost, "Restart"),
+            _ => ("Shut down the PC", lost, "Shut down"),
         };
         Ask(title, body, go, async () =>
         {
             CloseMenu();
+            if (action != PcControls.Power.Sleep)
+            {
+                if (_follow is { } game && (_running is not null || game.Started) && !_closing)
+                {
+                    _closing = true;
+                    RefreshRunning();
+                    await game.CloseAsync(); // one that Windows won't let us close goes with the PC
+                }
+                // Apps aren't told about a shutdown that doesn't wait for them, and the launcher's helpers are apps too.
+                await _host.PutBack();
+            }
             await Task.Delay(250); // let the sound and the menu finish
             PcControls.Do(action);
         });
@@ -539,12 +556,14 @@ public sealed partial class ConsoleView
 
     /// <summary>A question over everything, with Cancel picked: a stray press never does it.</summary>
     /// <param name="yes">What happens when <paramref name="go"/> is pressed.</param>
-    private void Ask(string title, string body, string go, Action yes)
+    /// <param name="pick">Which button the highlight starts on: 0 is <paramref name="go"/>, where nothing can be lost by it.</param>
+    private void Ask(string title, string body, string go, Action yes, string no = "Cancel", int pick = 1)
     {
+        _failed = null;
         (AskTitle.Text, AskBody.Text, _askYes) = (title, body, yes);
         AskButtons.Children.Clear();
         _askButtons.Clear();
-        foreach (var (text, index) in new[] { (go, 0), ("Cancel", 1) })
+        foreach (var (text, index) in new[] { (go, 0), (no, 1) })
         {
             var button = new Border
             {
@@ -560,7 +579,7 @@ public sealed partial class ConsoleView
             AskButtons.Children.Add(button);
             _askButtons.Add(button);
         }
-        _askIndex = 1;
+        _askIndex = pick;
         _askOpen = true;
         RefreshAsk();
         AskLayer.Visibility = Visibility.Visible;
@@ -581,6 +600,7 @@ public sealed partial class ConsoleView
     private void CloseAsk()
     {
         _askOpen = false;
+        _failed = null;
         AskLayer.Visibility = Visibility.Collapsed;
     }
 

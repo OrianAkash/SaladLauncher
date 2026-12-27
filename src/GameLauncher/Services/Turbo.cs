@@ -199,7 +199,8 @@ public static class Turbo
         return dir;
     }
 
-    public sealed record Begun(bool PowerChanged, int ServicesPausing, bool ServicesDeclined);
+    /// <param name="NoFolder">It isn't on for this game: nothing tells when that one closes.</param>
+    public sealed record Begun(bool PowerChanged, int ServicesPausing, bool ServicesDeclined, bool NoFolder = false);
 
     /// <summary>
     /// Before the game starts: notes what to put back, switches the power plan, and has the helper pause

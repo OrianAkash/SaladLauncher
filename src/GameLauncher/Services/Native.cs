@@ -193,8 +193,9 @@ internal static unsafe partial class Native
     /// app in front give the front away, so for that moment the launcher shares its input queue with it.</summary>
     public static void BringToFront(nint window)
     {
-        var front = GetForegroundWindow();
+        var front = InFront();
         if (front == window) return;
+        if (TestFront) Given(window);
         var theirs = front == 0 ? 0 : GetWindowThreadProcessId(front, out _);
         var mine = GetCurrentThreadId();
         var attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
@@ -206,13 +207,50 @@ internal static unsafe partial class Native
         finally { if (attached) AttachThreadInput(mine, theirs, false); }
     }
 
-    public static bool IsInFront(nint window) => GetForegroundWindow() == window;
+    public static bool IsInFront(nint window) => InFront() == window;
 
     /// <summary>The window in front, 0 if there is none.</summary>
-    public static nint InFront() => GetForegroundWindow();
+    public static nint InFront() => TestFront ? FrontByOrder(out _) : GetForegroundWindow();
 
     /// <summary>Gives the front to another window. Only works while this program has it.</summary>
-    public static void GiveFront(nint window) => SetForegroundWindow(window);
+    public static void GiveFront(nint window)
+    {
+        if (TestFront) Given(window);
+        SetForegroundWindow(window);
+    }
+
+    // Tests run on a Windows desktop nobody sees, and Windows only ever has a window in front on the one that is seen. With
+    // GAMELAUNCHER_TESTFRONT=1 the order of the windows stands in for it: a window that opens or is brought up has the front,
+    // also behind a launcher that is always on top, until the launcher hands it on.
+
+    public static readonly bool TestFront = Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTFRONT") == "1";
+    private static (nint To, nint Over) _given;
+
+    private static void Given(nint window)
+    {
+        FrontByOrder(out var over);
+        _given = (window, over);
+    }
+
+    private static nint FrontByOrder(out nint other)
+    {
+        nint mine = 0;
+        other = 0;
+        for (var w = GetWindow(GetDesktopWindow(), 5 /* GW_CHILD: the topmost */); w != 0 && other == 0; w = GetWindow(w, 2 /* GW_HWNDNEXT */))
+        {
+            var style = GetWindowLongPtrW(w, GwlExStyle);
+            if (!IsWindowVisible(w) || GetWindow(w, GwOwner) != 0 || (style & (WsExToolWindow | 0x8000000 /* WS_EX_NOACTIVATE */)) != 0) continue;
+            if (!GetClientRect(w, out var area) || area.Right < 40 || area.Bottom < 40) continue;
+            GetWindowThreadProcessId(w, out var pid);
+            if (pid != Environment.ProcessId) other = w;
+            else if ((style & 8 /* WS_EX_TOPMOST */) == 0) return w;
+            else mine = w;
+        }
+        return _given.To != 0 && _given.Over == other && IsWindowVisible(_given.To) ? _given.To : other != 0 ? other : mine;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDesktopWindow();
 
     // ---------- What is drawn in the launcher's window ----------
 
@@ -289,7 +327,7 @@ internal static unsafe partial class Native
     /// <summary>The process that owns the window in front, 0 if there is none.</summary>
     public static int FrontProcess()
     {
-        var front = GetForegroundWindow();
+        var front = InFront();
         if (front == 0) return 0;
         GetWindowThreadProcessId(front, out var pid);
         return pid;

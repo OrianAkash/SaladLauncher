@@ -99,7 +99,10 @@ internal static unsafe partial class PcControls
 
     public static void Do(Power action)
     {
-        App.Note($"power: {action}{(DryRun ? " (dry run, nothing done)" : "")}", wait: true);
+        // Windows' own shutdown program. /f: without it an app that asks whether to save, or hangs, holds everything up on a
+        // screen only a mouse can answer. The question before this says what that costs (ConsoleView.AskPower).
+        var how = action switch { Power.Restart => "/r /f /t 0", Power.ShutDown => "/s /f /t 0", _ => null };
+        App.Note($"power: {action}{(how is null ? "" : $" {how}")}{(DryRun ? " (dry run, nothing done)" : "")}", wait: true);
         if (DryRun) return;
         switch (action)
         {
@@ -108,8 +111,7 @@ internal static unsafe partial class PcControls
                 break;
             case Power.Restart:
             case Power.ShutDown:
-                // Windows' own shutdown program: apps get their usual chance to close.
-                Process.Start(new ProcessStartInfo("shutdown.exe", action == Power.Restart ? "/r /t 0" : "/s /t 0")
+                Process.Start(new ProcessStartInfo("shutdown.exe", how!)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,

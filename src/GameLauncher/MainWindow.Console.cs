@@ -44,15 +44,32 @@ public sealed partial class MainWindow : IConsoleHost
             if (kind == UiSound.Kind.Bump) _pad.Vibrate(Buzz.Bump);
             else if (kind == UiSound.Kind.Launch) _pad.Vibrate(Buzz.Launch);
         };
-        Activated += (_, e) =>
+        FrontChanged += active =>
         {
-            var active = e.WindowActivationState != WindowActivationState.Deactivated;
             ReadPad(active || _console is { Starting: true });
             _console?.WindowActive(active && _inConsole);
+            if (active) LookSoon(1500); // back from the desktop, maybe from installing something
         };
         AtStart(DoNotDisturb.Recover);
         if (Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument))
             Root.Loaded += (_, _) => EnterConsole();
+    }
+
+    /// <summary>The window came to the front (true), or another one did.</summary>
+    private event Action<bool>? FrontChanged;
+
+    private void WatchFront()
+    {
+        if (!Native.TestFront)
+        {
+            Activated += (_, e) => FrontChanged?.Invoke(e.WindowActivationState != WindowActivationState.Deactivated);
+            return;
+        }
+        // Tests, out of sight, where Windows never says so.
+        var (window, was) = (WinRT.Interop.WindowNative.GetWindowHandle(this), true);
+        var look = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        look.Tick += (_, _) => { if (Native.IsInFront(window) is var now && now != was) FrontChanged?.Invoke(was = now); };
+        look.Start();
     }
 
     private void ReadPad(bool active)
@@ -99,11 +116,15 @@ public sealed partial class MainWindow : IConsoleHost
             Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_console, 10);
             Root.Children.Add(_console);
         }
-        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(Toast, 11); // errors still show over console mode
+        HideToast(); // what is said from here on, console mode says in its own way
         SetDesktopShown(false);
 
-        _wasMaximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
-        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        // Already full screen when it was opened again before it was quite closed.
+        if (AppWindow.Presenter is OverlappedPresenter { State: var state })
+        {
+            _wasMaximized = state == OverlappedPresenterState.Maximized;
+            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        }
 
         _consoleTurbo = true;
         SetTurboSwitch(true); // not saved: the user's own setting comes back on the way out
@@ -117,6 +138,7 @@ public sealed partial class MainWindow : IConsoleHost
         _padStatusTimer.Tick -= PadStatusTick;
         _padStatusTimer.Tick += PadStatusTick;
         _padStatusTimer.Start();
+        LookSoon(2000);
         // Logged at the first frame drawn after it, so layout and drawing count too.
         var ready = started.ElapsedMilliseconds;
         void FirstFrame(object? s, object e)
@@ -133,11 +155,12 @@ public sealed partial class MainWindow : IConsoleHost
     {
         if (!_inConsole || _console is null) return;
         _inConsole = false;
+        var leave = ++_leaves;
         _padStatusTimer?.Stop();
         ReadPad(_windowActive);
         _ = DoNotDisturb.End();
         await _console.LeaveAsync();
-        if (_inConsole) return; // went back in meanwhile
+        if (_inConsole || leave != _leaves) return; // went back in meanwhile
 
         AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         if (_wasMaximized && AppWindow.Presenter is OverlappedPresenter p) p.Maximize();
@@ -148,6 +171,8 @@ public sealed partial class MainWindow : IConsoleHost
         SearchButton.Focus(FocusState.Programmatic);
         App.Note("console: off");
     }
+
+    private int _leaves;
 
     /// <summary>The desktop page goes out of the way under console mode (collapsed: nothing of it is drawn).</summary>
     private void SetDesktopShown(bool shown)
@@ -215,7 +240,32 @@ public sealed partial class MainWindow : IConsoleHost
         AppWindow.Show(true);
         Native.BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
         ReadPad(true);
+        LookSoon(3000);
     }
+
+    // ---------- New games ----------
+
+    private int _lookTicket;
+
+    /// <summary>A quiet look for games installed or removed meanwhile, once console mode is up and still: when it opens, after a
+    /// game, and when the PC wakes up. Never while a game starts or runs, and not when the last one was just now.</summary>
+    private async void LookSoon(int ms)
+    {
+        if (!_inConsole) return;
+        var ticket = ++_lookTicket;
+        await Task.Delay(ms);
+        if (ticket == _lookTicket && _inConsole && _windowActive && _console is { GameOn: false }) RescanIfOld();
+    }
+
+    public async Task<int?> LookForGames()
+    {
+        while (_scanning) await Task.Delay(100); // the quiet one
+        var found = await RescanAsync(quiet: true);
+        return found is not { } f || (f.Failed > 0 && f.New == 0) ? null : f.New;
+    }
+
+    public Task PutBack() => Task.WhenAny(Task.Delay(4000), Task.WhenAll(
+        DoNotDisturb.End(), Task.Run(() => { if (Turbo.Active) Turbo.End(reopen: false); })));
 
     public void TakeFront()
     {
@@ -241,7 +291,7 @@ public sealed partial class MainWindow : IConsoleHost
 
     public void HeldIsNoPress() => _pad?.Swallow();
 
-    public bool MessageOpen => _toastShown || _dialogOpen;
+    public bool MessageOpen => _dialogOpen || _console is { MessageShown: true };
 
     public void DrawSmall(bool on) => Native.DrawSmall(WinRT.Interop.WindowNative.GetWindowHandle(this), on);
 
@@ -261,9 +311,10 @@ public sealed partial class MainWindow : IConsoleHost
     {
         if (Turbo.GameFolder(game) is not { } folder) return;
         var cancel = (_consoleWatch = new CancellationTokenSource()).Token;
+        var play = _consolePlays;
         try
         {
-            if (await Task.Run(() => Turbo.WaitForFolderToCloseAsync(folder, cancel), cancel)) ConsoleGameClosed();
+            if (await Task.Run(() => Turbo.WaitForFolderToCloseAsync(folder, cancel), cancel)) ConsoleGameClosed(play);
         }
         catch (OperationCanceledException) { } // another game was started
     }
@@ -271,9 +322,10 @@ public sealed partial class MainWindow : IConsoleHost
     /// <summary>A game started from console mode closed: come back to the front, like a console going home. Mostly that
     /// happened already, the moment its window went (ComeHome); this is a few seconds later, or for a game whose window
     /// was never seen.</summary>
-    private async void ConsoleGameClosed(bool appsReopened = false)
+    /// <param name="play">Which start it was. Another game was started since: this one is none of the screen's business.</param>
+    private async void ConsoleGameClosed(int play, bool appsReopened = false)
     {
-        if (!_inConsole || (_cameHome == _consolePlays && !appsReopened)) return;
+        if (!_inConsole || play != _consolePlays || (_cameHome == _consolePlays && !appsReopened)) return;
         if (_cameHome != _consolePlays) _console?.GameClosed();
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var plays = _consolePlays;

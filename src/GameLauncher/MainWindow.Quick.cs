@@ -29,6 +29,7 @@ public sealed partial class MainWindow
         _tray.ConsoleAsked += () => ComeUp(console: true);
         _tray.QuickAsked += ToggleQuick;
         _tray.QuitAsked += Quit;
+        _tray.Woke += () => LookSoon(4000);
         AppWindow.Closing += OnClosing;
 
         AtStart(async () =>

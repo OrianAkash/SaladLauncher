@@ -342,6 +342,8 @@
         </Grid>
         <!-- Behind a running game: the home screen fades up out of it when the game closes (ConsoleView.Starting.cs) -->
         <Rectangle x:Name="BackBlack" Fill="Black" IsHitTestVisible="False" />
+        <!-- What went wrong, over everything (ConsoleView.Message.cs) -->
+        <Grid x:Name="MessageLayer" />
         <!-- The opening, as console mode comes on -->
         <Grid x:Name="IntroLayer" Visibility="Collapsed" />
     </Grid>

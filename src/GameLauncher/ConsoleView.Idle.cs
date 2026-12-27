@@ -17,15 +17,18 @@ namespace GameLauncher;
 /// Nobody is there. After two minutes on Home or in the library the menus fade away and leave the games' own pictures, one
 /// after another across the whole screen, a large quiet clock, and the music. Any button, key, click or real movement of
 /// the mouse brings the menus back exactly as they were, and does nothing else.
+/// After a quarter of an hour the music fades out until the next press, idle screen or not: it doesn't play on for an empty
+/// room, and Windows can put the PC to sleep by its own settings, which it doesn't while something plays.
 /// "Sleep when idle" (off until it is picked) puts the PC to sleep once nothing at all was touched for that long, with a
 /// minute's notice that any button takes back. Not while another program keeps the PC awake: a film, music, a download.
 /// Nothing runs for any of it while somebody is there: a press only notes the time, and one timer waits for the moment the
-/// first of the two could be due. It all stops with the window going behind another, or a game starting.
+/// first of them could be due. It all stops with the window going behind another, or a game starting.
 /// </summary>
 public sealed partial class ConsoleView
 {
     // Tests don't wait for minutes
     private static readonly long IdleAfter = TestSeconds("GAMELAUNCHER_IDLE_SECONDS") ?? 120_000;
+    private static readonly long MusicAfter = TestSeconds("GAMELAUNCHER_MUSIC_SECONDS") ?? 15 * 60_000;
     private static readonly long? TestSleepAfter = TestSeconds("GAMELAUNCHER_SLEEP_SECONDS");
 
     private static long? TestSeconds(string name) =>
@@ -33,6 +36,7 @@ public sealed partial class ConsoleView
 
     private long _touched; // when a button, a key or the mouse was last used here
     private Windows.Foundation.Point? _mouseAt;
+    private bool _musicRests; // nobody was there for so long that the music stopped
     private bool _wakeKey; // the key that only woke it is still down
     private DispatcherQueueTimer? _idleTimer;
 
@@ -52,6 +56,7 @@ public sealed partial class ConsoleView
     private bool OnlyWoke(bool fromPad)
     {
         _touched = Environment.TickCount64;
+        MusicBack();
         if (fromPad) PcAwake.InUse();
         if (!_introOn && !_idle && !_sleepSoon) return false;
         if (_introOn) SkipIntro();
@@ -75,6 +80,16 @@ public sealed partial class ConsoleView
         if (_mouseAt is { } from && Math.Abs(to.X - from.X) + Math.Abs(to.Y - from.Y) <= MoveToShow) return;
         _mouseAt = to;
         _touched = Environment.TickCount64;
+        MusicBack();
+    }
+
+    /// <summary>Somebody is there again: so is the music, if it had stopped for that.</summary>
+    private void MusicBack()
+    {
+        if (!_musicRests) return;
+        _musicRests = false;
+        PickMusicSoon(50);
+        SetIdleTimer();
     }
 
     // ---------- Waiting ----------
@@ -83,6 +98,7 @@ public sealed partial class ConsoleView
     private void WatchIdle()
     {
         _touched = Environment.TickCount64;
+        MusicBack();
         SetIdleTimer();
     }
 
@@ -104,6 +120,7 @@ public sealed partial class ConsoleView
         var now = Environment.TickCount64;
         var wait = long.MaxValue;
         if (!_idle && PcControls.Settings.IdleScreen) wait = _touched + IdleAfter - now;
+        if (!_musicRests && PcControls.Settings.Music) wait = Math.Min(wait, _touched + MusicAfter - now);
         if (SleepAfter is { } after && !_sleepSoon) wait = Math.Min(wait, Math.Max(after - SleepNotice - PcUntouched, _sleepNotBefore - now));
         if (wait == long.MaxValue) return;
         if (_idleTimer is null)
@@ -121,6 +138,12 @@ public sealed partial class ConsoleView
         if (PcAwake.Slept()) _touched = Environment.TickCount64; // somebody woke the PC, maybe with the controller
         var now = Environment.TickCount64;
         var blocked = false;
+        if (!_musicRests && now - _touched >= MusicAfter)
+        {
+            _musicRests = true; // also when none plays just now: none starts by itself either
+            if (ConsoleMusic.Now is not null) App.Note("console: music rests, nobody is there");
+            StopMusic(4);
+        }
         if (!_idle && PcControls.Settings.IdleScreen && now - _touched >= IdleAfter)
         {
             if (MayIdle() && OnlyThePage) BeginIdle();
