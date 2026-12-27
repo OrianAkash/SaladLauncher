@@ -83,6 +83,38 @@ public sealed partial class ConsoleView
         _message!.Visibility = Visibility.Collapsed;
     }
 
+    // ---------- A hint at the bottom ----------
+
+    private Viewbox? _hint;
+    private TextBlock? _hintText;
+    private int _hintTicket;
+
+    /// <summary>One line at the bottom, for as long as it is of use: behind the window it is about.</summary>
+    private void ShowHint(string text)
+    {
+        if (_hint is null)
+        {
+            _hintText = new TextBlock { FontSize = 26, Foreground = White, IsTextScaleFactorEnabled = false };
+            var plate = Plate(_hintText, new Thickness(30, 16, 30, 18));
+            (plate.VerticalAlignment, plate.Margin) = (VerticalAlignment.Bottom, new Thickness(0, 0, 0, 40));
+            _hint = new Viewbox { Stretch = Stretch.Uniform, Child = new Grid { Width = 1920, Height = 1080, Children = { plate } }, IsHitTestVisible = false };
+            MessageLayer.Children.Add(_hint);
+        }
+        _hintTicket++;
+        _hintText!.Text = text;
+        _hint.Visibility = Visibility.Visible;
+        FadeTo(_hint, 1, 300, from: 0);
+    }
+
+    private async void HideHint()
+    {
+        if (_hint is not { Visibility: Visibility.Visible }) return;
+        var ticket = ++_hintTicket;
+        FadeTo(_hint, 0, 160);
+        await Task.Delay(180);
+        if (ticket == _hintTicket) _hint.Visibility = Visibility.Collapsed;
+    }
+
     /// <summary>Made the first time there is something to say.</summary>
     private void MakeMessage()
     {

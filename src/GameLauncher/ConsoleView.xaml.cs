@@ -29,6 +29,9 @@ internal partial interface IConsoleHost
     void TakeFront();
     /// <summary>A button of the controller is down.</summary>
     bool PadHeld { get; }
+    /// <summary>The controller is a mouse for what this start shows (null: it is itself again).</summary>
+    /// <param name="fromPad">The controller was used last, so the pointer comes to where it is needed.</param>
+    void PointIn(GameStart? game, bool fromPad);
     /// <summary>The game is being played, though it wasn't started here.</summary>
     void PlayedNow(Game game);
     /// <summary>Something that went wrong, over the screen for a moment.</summary>
@@ -181,6 +184,7 @@ public sealed partial class ConsoleView : UserControl
         CloseMessage(instant: true);
         _start?.Stop();
         _follow?.Stop();
+        PointIn(null);
         Sleep(0.16);
         _padInUse = false;
         SetPointer(visible: true);
@@ -201,6 +205,7 @@ public sealed partial class ConsoleView : UserControl
     /// <summary>Nothing of a game that was starting or open stays on screen.</summary>
     private void LetGoOfGame()
     {
+        PointIn(null);
         _start = _follow = null;
         _running = _pending = null;
         _closing = false;
@@ -529,6 +534,7 @@ public sealed partial class ConsoleView : UserControl
 
     private void ShowPointer()
     {
+        if (_points is not null) return; // that may be the controller's: PadMouse knows
         _padInUse = false;
         if (_idle) OnlyWoke(fromPad: false); // the mouse was really moved
         if (_cursorHidden) SetPointer(visible: true);

@@ -53,10 +53,12 @@ public sealed partial class ConsoleView
     /// <summary>Follows this game, from Play or once it is there already (<see cref="GameStart.Attach"/>).</summary>
     private GameStart MakeStart(Game game)
     {
+        PointIn(null);
+        if (_latest != _follow) _latest?.Stop(); // over, but a message of it may still be up
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
         void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });
-        return start = new GameStart(_host.Window, game.Id, game.Name, Turbo.GameFolder(game), viaStore: game.LaunchTarget.Contains("://", StringComparison.Ordinal),
+        return _latest = start = new GameStart(_host.Window, game.Id, game.Name, Turbo.GameFolder(game), viaStore: game.LaunchTarget.Contains("://", StringComparison.Ordinal),
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
@@ -71,7 +73,33 @@ public sealed partial class ConsoleView
             }),
             leaving: () => After(TakeBack),
             home: () => After(BackHome),
+            point: on => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (on && start == _latest) PointIn(start);
+                else if (!on && start == _points) PointIn(null);
+            }),
             done: () => After(FollowOver));
+    }
+
+    // ---------- What can only be clicked ----------
+
+    private GameStart? _latest; // the last one there was, also when it is over
+    private GameStart? _points; // the controller is a mouse for this one's windows (Services/PadMouse.cs)
+
+    private void PointIn(GameStart? start)
+    {
+        if (start == _points) return;
+        _points = start;
+        _host.PointIn(start, fromPad: _padInUse);
+        if (start is not null)
+        {
+            TakeBack(); // a report about a crash has only black behind it, drawn small while the game was there
+            if (_padInUse) ShowHint($"Move the pointer with the left stick and click with {NameOf(Pad.A)}");
+            SetPointer(visible: true);
+            return;
+        }
+        HideHint();
+        SetPointer(visible: !_padInUse);
     }
 
     private GameStart ShowStart(Game game)

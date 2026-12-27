@@ -75,7 +75,8 @@ public sealed partial class MainWindow : IConsoleHost
     private void ReadPad(bool active)
     {
         if (_pad is null) return;
-        if (active) _pad.Start(_inConsole ? 16 : 100);
+        if (_pad.Mouse is not null) _pad.Start(16, homeOnly: _console is not { Starting: true });
+        else if (active) _pad.Start(_inConsole ? 16 : 100);
         else if (_inConsole) _pad.Start(33, homeOnly: true);
         else _pad.Stop();
     }
@@ -278,6 +279,12 @@ public sealed partial class MainWindow : IConsoleHost
     }
 
     public bool PadHeld => _pad is { Running: true, AnyHeld: true };
+
+    void IConsoleHost.PointIn(GameStart? game, bool fromPad)
+    {
+        _pad?.PointWith(game is null || !_inConsole ? null : new PadMouse(game, place: fromPad));
+        ReadPad(_windowActive || _console is { Starting: true });
+    }
 
     public void PlayedNow(Game game)
     {

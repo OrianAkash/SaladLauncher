@@ -39,6 +39,8 @@ internal sealed unsafe partial class PlayStationPad : IDisposable
     {
         /// <summary>0 empty to 3 full like XInput's, or null: on its cable, or not told yet.</summary>
         public int? Battery;
+        /// <summary>The right stick.</summary>
+        public float RightX, RightY;
         /// <summary>A Bluetooth controller something has switched to its full reports.</summary>
         public bool Full;
     }
@@ -178,6 +180,8 @@ internal sealed unsafe partial class PlayStationPad : IDisposable
         // 0 to 255 with 128 in the middle, and down is up.
         into.X = Math.Clamp((r[sticks] - 128) / 127f, -1, 1);
         into.Y = Math.Clamp((128 - r[sticks + 1]) / 127f, -1, 1);
+        into.RightX = Math.Clamp((r[sticks + 2] - 128) / 127f, -1, 1);
+        into.RightY = Math.Clamp((128 - r[sticks + 3]) / 127f, -1, 1);
         (into.LeftTrigger, into.RightTrigger) = (r[triggers], r[triggers + 1]);
         into.Full = bluetooth && r[0] != 0x01;
         if (power < 0) return;

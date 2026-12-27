@@ -25,6 +25,7 @@ public enum Buzz { Bump, Launch }
 /// to itself), and only for the Home button (<see cref="HomeOnly"/>) while console mode waits behind a game. Cheap: one
 /// look a frame for a controller that is there; empty XInput slots are looked at once every two seconds, since asking an
 /// empty slot is the slow case, and for PlayStation ones Windows says when something is plugged in.
+/// While something can only be clicked it is a mouse instead (<see cref="Mouse"/>).
 /// </summary>
 internal sealed partial class Gamepad
 {
@@ -132,6 +133,17 @@ internal sealed partial class Gamepad
     /// <summary>Only Home is told: a game is in front, and everything else is the game's.</summary>
     public bool HomeOnly { get; private set; }
 
+    /// <summary>What the controller points with. While there is one, only B and Home are presses.</summary>
+    public PadMouse? Mouse { get; private set; }
+
+    public void PointWith(PadMouse? mouse)
+    {
+        if (Mouse == mouse) return;
+        Mouse?.End();
+        Mouse = mouse;
+        if (mouse is null) Swallow(); // what is held was for the mouse
+    }
+
     /// <summary>The direction <see cref="Pressed"/> tells about is being held down, not pressed anew.</summary>
     public bool Repeating => _repeats > 0;
 
@@ -179,13 +191,14 @@ internal sealed partial class Gamepad
         if (PlayStationPad.Changed()) LookForPlayStations();
 
         var buttons = Held.None;
-        float x = 0, y = 0;
+        float x = 0, y = 0, scroll = 0;
         byte lt = 0, rt = 0;
         var changed = false;
         // The stick that is pushed furthest wins, if two pads are in use at once.
-        void Add(Held held, float sx, float sy, byte left, byte right)
+        void Add(Held held, float sx, float sy, float ry, byte left, byte right)
         {
             buttons |= held;
+            if (Math.Abs(ry) > Math.Abs(scroll)) scroll = ry;
             lt = Math.Max(lt, left);
             rt = Math.Max(rt, right);
             if (sx * sx + sy * sy > x * x + y * y) (x, y) = (sx, sy);
@@ -198,7 +211,7 @@ internal sealed partial class Gamepad
             if (there != _present[i]) { _present[i] = there; changed = true; }
             if (!there) { _heldBy[i] = Held.None; continue; }
             float sx = s.LeftX / 32767f, sy = s.LeftY / 32767f;
-            Add(s.Buttons, sx, sy, s.LeftTrigger, s.RightTrigger);
+            Add(s.Buttons, sx, sy, s.RightY / 32767f, s.LeftTrigger, s.RightTrigger);
             if (IsUse(s.Buttons, _heldBy[i], sx, sy))
             {
                 _lastXbox = i;
@@ -218,7 +231,7 @@ internal sealed partial class Gamepad
                 changed = true;
                 continue;
             }
-            Add(s.Buttons, s.X, s.Y, s.LeftTrigger, s.RightTrigger);
+            Add(s.Buttons, s.X, s.Y, s.RightY, s.LeftTrigger, s.RightTrigger);
             if (IsUse(s.Buttons, held, s.X, s.Y))
             {
                 _lastPlayStation = pad;
@@ -240,6 +253,7 @@ internal sealed partial class Gamepad
             ConnectionChanged?.Invoke();
         }
 
+        Mouse?.Tick((buttons & Held.A) != 0, x, y, scroll);
         var ltNow = lt > (_ltHeld ? 60 : 140);
         var rtNow = rt > (_rtHeld ? 60 : 140);
         if (_swallow)
@@ -258,12 +272,12 @@ internal sealed partial class Gamepad
         var (ltDown, rtDown) = (ltNow && !_ltHeld, rtNow && !_rtHeld);
         (_ltHeld, _rtHeld) = (ltNow, rtNow);
         foreach (var (bit, pad) in Buttons)
-            if ((down & bit) != 0 && (!HomeOnly || pad == Pad.Home))
+            if ((down & bit) != 0 && (pad == Pad.Home || (!HomeOnly && (Mouse is null || pad == Pad.B))))
             {
                 Pressed?.Invoke(pad);
                 if (_swallow) return; // that press changed who the controller is for
             }
-        if (HomeOnly)
+        if (HomeOnly || Mouse is not null)
         {
             _direction = null;
             return;
@@ -390,23 +404,27 @@ internal sealed partial class Gamepad
     // ---------- For tests ----------
 
     /// <summary>Tests press buttons without a controller, also while the launcher is behind a game: GAMELAUNCHER_TESTPAD is
-    /// a file with "xbox" and the held buttons in hex (xbox 0400 is Home), or "dualsense", "dualshock" and the bytes of a
-    /// cable report in hex. Real controllers are left alone then, neither read nor vibrated: somebody may be playing with
-    /// one while a test runs out of sight.</summary>
+    /// a file with "xbox" and the held buttons in hex (xbox 0400 is Home), then both sticks if they are pushed (left x and
+    /// y, right x and y, each up to 1), or "dualsense", "dualshock" and the bytes of a cable report in hex. Real controllers
+    /// are left alone then, neither read nor vibrated: somebody may be playing with one while a test runs out of sight.</summary>
     private static readonly string? TestPad = Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTPAD");
     private PlayStationPad.Reading _testReading;
     private Held _testHeld;
 
-    private void ReadTestPad(Action<Held, float, float, byte, byte> add)
+    private void ReadTestPad(Action<Held, float, float, float, byte, byte> add)
     {
         string[] words;
         try { words = File.ReadAllText(TestPad!).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         if (words.Length < 2) return;
-        if (words[0] == "xbox") _testReading = new PlayStationPad.Reading((Held)Convert.ToUInt16(words[1], 16), 0, 0, 0, 0);
+        if (words[0] == "xbox")
+        {
+            float Stick(int at) => words.Length > at && float.TryParse(words[at], System.Globalization.CultureInfo.InvariantCulture, out var push) ? push : 0;
+            _testReading = new PlayStationPad.Reading((Held)Convert.ToUInt16(words[1], 16), Stick(2), Stick(3), 0, 0) { RightX = Stick(4), RightY = Stick(5) };
+        }
         else PlayStationPad.Parse(Convert.FromHexString(words[1]), words[0] == "dualsense", bluetooth: false, ref _testReading);
         var s = _testReading;
-        add(s.Buttons, s.X, s.Y, s.LeftTrigger, s.RightTrigger);
+        add(s.Buttons, s.X, s.Y, s.RightY, s.LeftTrigger, s.RightTrigger);
         if (IsUse(s.Buttons, _testHeld, s.X, s.Y)) SetKind(words[0] == "xbox" ? PadKind.Xbox : PadKind.PlayStation);
         _testHeld = s.Buttons;
     }

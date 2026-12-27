@@ -67,7 +67,7 @@ internal sealed unsafe partial class GameStart
     private readonly HashSet<nint> _windowsBefore;
     private readonly Action<bool> _behind;
     private readonly Action _readying, _going, _home, _done;
-    private readonly Action<bool> _opened;
+    private readonly Action<bool> _opened, _point;
     private readonly bool _viaStore;
     private volatile bool _stop, _replaced, _leaving, _back, _resume;
     private volatile bool _leave, _gone, _started, _waits, _ours, _closeSeen;
@@ -111,11 +111,13 @@ internal sealed unsafe partial class GameStart
     /// <param name="behind">The game is in front, over all of the launcher (true), or the user went to another window.</param>
     /// <param name="leaving">The game's window went: it closed, or makes a new one.</param>
     /// <param name="home">The game closed: the launcher has to take the front.</param>
-    /// <param name="done">Nothing more comes from here. All of them are called on this class' own thread.</param>
+    /// <param name="point">Something can only be clicked, and the controller may do it (<see cref="PointAt"/>), or that is over.
+    /// Also told after <paramref name="done"/>, for what a store or the game still says.</param>
+    /// <param name="done">Nothing more happens on screen from here. All of them are called on this class' own thread.</param>
     public GameStart(nint window, string id, string name, string? folder, bool viaStore, Action black, Action<bool> aside, Action<End> over, Action again,
-                     Action readying, Action<bool> opened, Action<bool> behind, Action leaving, Action home, Action done)
+                     Action readying, Action<bool> opened, Action<bool> behind, Action leaving, Action home, Action<bool> point, Action done)
     {
-        (_readying, _opened, _behind, _going, _home, _done) = (readying, opened, behind, leaving, home, done);
+        (_readying, _opened, _behind, _going, _home, _point, _done) = (readying, opened, behind, leaving, home, point, done);
         (_id, _viaStore) = (id, viaStore);
         (_window, _name, _black, _aside, _over, _again) = (window, name, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
@@ -220,6 +222,7 @@ internal sealed unsafe partial class GameStart
                 End.Playing => "on screen", End.NeverStarted => "never showed up", End.Closed => "closed again",
                 End.Stopped => "left", _ => "took too long",
             }}, put back on top {_raised} times");
+            Point(0);
             _over(end);
             if (_counting) FrameCounter.Done();
         }
@@ -257,6 +260,72 @@ internal sealed unsafe partial class GameStart
             _leaving = _back = _waits = false;
             _close?.TrySetResult(!Programs().Any());
             _done();
+        }
+        try { PointAtMessage(); }
+        catch (Exception e) { Say($"no longer pointed, an error: {e.Message}"); }
+        finally { Point(0); }
+    }
+
+    // ---------- What can only be clicked ----------
+
+    private nint _pointAt;
+    private bool _message; // the game closed, and something else took the screen
+
+    /// <summary>The window in front the controller may be a mouse in (PadMouse), 0 for none. Never one of a game's that fills
+    /// the screen, and never the launcher's own.</summary>
+    public nint PointAt => Volatile.Read(ref _pointAt);
+
+    private void Point(nint window)
+    {
+        if (window == _pointAt) return;
+        var was = _pointAt;
+        Volatile.Write(ref _pointAt, window);
+        if (window != 0 && was == 0) Say($"the controller points in {Path.GetFileName(StorePath(PidOf(window)))}");
+        if ((window == 0) != (was == 0)) _point(window != 0);
+    }
+
+    /// <summary>This one, if a click in it can work: nothing full screen that could be a game, and nothing that runs as
+    /// administrator.</summary>
+    private nint Clickable(nint window)
+    {
+        if (window == 0 || window == _pointAt) return window;
+        var pid = PidOf(window);
+        if (pid == Environment.ProcessId || IsQuiet(window) || HasDisplay()) return 0;
+        GetWindowRect(window, out var area);
+        var style = GetWindowLongPtrW(window, -16 /* GWL_STYLE */);
+        if (FillsScreen(new Open(window, pid, area, 0, true)) && (style & 0xC00000 /* WS_CAPTION */) != 0xC00000 && !IsStore(pid)) return 0;
+        return HasMoreRights(pid) ? 0 : window;
+    }
+
+    /// <summary>Whose window it is after the game closed: a store's, the game's own, or a program's that came up meanwhile
+    /// (a report about a crash). Anything else is where the user went.</summary>
+    private bool IsMessage(int pid) =>
+        IsStore(pid) || IsGame(pid) || IsNewProgram(pid) || Path.GetFileName(StorePath(pid)).Equals("WerFault.exe", StringComparison.OrdinalIgnoreCase);
+
+    private const int MoreToAskMs = 4000;
+
+    /// <summary>The game is closed, and a message has the screen instead of the launcher: a store's question about the saved
+    /// game, a report about a crash. The controller can answer it, until the launcher is back in front.</summary>
+    private void PointAtMessage()
+    {
+        if (!_message) return;
+        long now, mine = 0;
+        for (var until = Environment.TickCount64 + AsideAtMost; !_stop && (now = Environment.TickCount64) < until; Thread.Sleep(AsideMs))
+        {
+            var front = Native.InFront();
+            var pid = front == 0 ? 0 : PidOf(front);
+            if (pid == Environment.ProcessId)
+            {
+                // Answered. The next question can be a moment later.
+                Point(0);
+                if (mine == 0) mine = now;
+                if (now - mine > MoreToAskMs) return;
+                continue;
+            }
+            mine = 0;
+            if (front == 0 || IsQuiet(front)) { Point(0); continue; }
+            if (!IsMessage(pid)) return;
+            Point(Clickable(front));
         }
     }
 
@@ -407,6 +476,7 @@ internal sealed unsafe partial class GameStart
 
         // Anything else that keeps the front, or waits behind the loading screen.
         var other = !mine && !(big != 0 && (frontPid == PidOf(big) || IsGame(frontPid))) && !IsQuiet(front) ? front : 0;
+        if (!_covering) Point(Clickable(other));
         var launching = other != 0 && IsLaunchingNote(other, frontPid);
         if (!_covering && _asideForEpic && big == 0 && _epic is { Going: true, Asks: false })
         {
@@ -490,12 +560,23 @@ internal sealed unsafe partial class GameStart
 
         // Clicks on the loading screen aren't for what is behind it, keys are.
         var (clicked, typed) = Touched();
-        if (_own.TryGetValue(front, out var used) && !used.Touched && now - used.Since > 400 && (typed || (clicked && !_covering)))
+        if ((clicked || typed) && !_covering) _asideSince = Math.Max(_asideSince, now - 1000); // somebody is at it, for example signing in
+        if (typed || (clicked && !_covering))
         {
-            used.Touched = true;
-            Say($"somebody uses {used.What.Program}");
+            Use(front);
+            if (_frontBefore != front) Use(_frontBefore); // the click may be what closed it
+        }
+        _frontBefore = front;
+
+        void Use(nint window)
+        {
+            if (!_own.TryGetValue(window, out var own) || own.Touched || now - own.Since <= 400) return;
+            own.Touched = true;
+            Say($"somebody uses {own.What.Program}");
         }
     }
+
+    private nint _frontBefore;
 
     /// <summary>A window the game's own launcher opened since Play: from the game's folder, or Rockstar's and Ubisoft's launchers,
     /// which start games from other stores too. Never a message box, and never the store the game was asked of: those ask.</summary>
@@ -740,6 +821,7 @@ internal sealed unsafe partial class GameStart
         long nextPrograms = 0, gone = 0, back = 0, ran = 0, took = 0;
         var (elsewhere, behind, had, times) = (false, false, false, 0);
         var home = false; // the home screen is in front of the game
+        var (first, report) = (PathOf(pid), false); // a report about a crash took over from the game
         try
         {
             while (!_stop)
@@ -765,6 +847,7 @@ internal sealed unsafe partial class GameStart
                     if (next != 0)
                     {
                         (shown, pid) = (_big = next, PidOf(next));
+                        report = _filled && (KindOf(next) == "#32770" || !PathOf(pid).Equals(first, StringComparison.OrdinalIgnoreCase));
                         _filled |= CoversMine(next);
                         if (program != 0) CloseHandle(program);
                         program = OpenProcess(Synchronize, false, pid);
@@ -797,6 +880,7 @@ internal sealed unsafe partial class GameStart
                         if (mine && _close is null) BackToGame(shown, pause);
                         continue;
                     }
+                    Point(report && games && front != 0 ? Clickable(front) : 0);
                     if (games && !behind && CoversMine(shown)) _behind(behind = true);
                     else if (behind && (mine || elsewhere)) _behind(behind = false);
                     var wait = home ? HomeMs : FollowMs;
@@ -807,7 +891,8 @@ internal sealed unsafe partial class GameStart
 
                 if (gone == 0)
                 {
-                    if (elsewhere) return; // the user is doing something else: no hurry (MainWindow.ConsoleGameClosed)
+                    Point(0);
+                    if (elsewhere) { _message = _filled; return; } // the user is doing something else: no hurry (MainWindow.ConsoleGameClosed)
                     gone = ran = now;
                     nextPrograms = 0;
                     _leaving = !home; // the home screen is up already, and stays usable
@@ -829,10 +914,10 @@ internal sealed unsafe partial class GameStart
                 else
                 {
                     if (mine) had = true;
-                    else if (front != 0 && !IsQuiet(front) && had && !IsStore(frontPid)) { Uncover(front); return; } // the user, or a message
+                    else if (front != 0 && !IsQuiet(front) && had && !IsStore(frontPid)) { Uncover(front); _message = true; return; } // the user, or a message
                     else if (front != 0 && now - took >= TakeBackMs)
                     {
-                        if (times == TakeBackTimes) { Say($"{Path.GetFileName(StorePath(frontPid))} wants the front"); Uncover(front); return; }
+                        if (times == TakeBackTimes) { Say($"{Path.GetFileName(StorePath(frontPid))} wants the front"); Uncover(front); _message = true; return; }
                         if (times++ == 0) Say($"front taken back from {Path.GetFileName(StorePath(frontPid))}");
                         took = now;
                         _home();
@@ -1003,6 +1088,7 @@ internal sealed unsafe partial class GameStart
 
     private void Cover()
     {
+        Point(0);
         _covering = FrameRate.Covered = true;
         _coverSince = Environment.TickCount64;
         SetWindowPos(_window, Topmost, 0, 0, 0, 0, InPlace);
@@ -1059,6 +1145,7 @@ internal sealed unsafe partial class GameStart
         Uncover(window);
         _asideSince = Environment.TickCount64;
         _asideForEpic = IsEpic(PidOf(window));
+        Point(Native.InFront() == window ? Clickable(window) : 0); // one without the front gets it in a moment
         _waiting.Clear();
     }
 
