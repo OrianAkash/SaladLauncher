@@ -1,58 +1,45 @@
 using System.Runtime.InteropServices;
-using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
 
 namespace GameLauncher.Services;
 
 /// <summary>
-/// A picture larger than the screen, shrunk to the screen's size with Windows' high quality cubic filter, for console
-/// mode's backgrounds. A BitmapImage asked for a smaller size shrinks with a softer one: a 4K picture on a 1440p
-/// screen lost about a sixth of its fine detail that way, which showed as soft. The result goes to the BitmapImage as
-/// a JPEG of exactly that size (quality 97, full color detail), held in memory, which it shows pixel for pixel.
-/// Whatever this doesn't do (a picture no larger than the screen, a photo stored turned, one with see through parts,
-/// one it can't read) the BitmapImage loads itself, as before.
+/// Draws console mode's backgrounds: a picture file, at exactly the screen's size and as it is shown there. Scaled with
+/// Windows' high quality cubic filter: the softer one a BitmapImage uses lost about a sixth of a 4K picture's fine detail
+/// on a 1440p screen.
+/// - A picture fills the screen, cut where its shape is another one. One with black film bars is enlarged until they are
+///   off the screen.
+/// - A banner much wider than the screen spans its width at the top, at its own shape: filling the height would blow it up
+///   past its pixels and cut most of it away. Below it is the color of the page.
 /// </summary>
 internal static partial class SharpPicture
 {
     // Two at a time, so going along the row past several big pictures doesn't hold many full size copies at once.
     private static readonly SemaphoreSlim Turns = new(2);
 
-    /// <summary>The picture at <paramref name="width"/> pixels wide, to give to BitmapImage.SetSourceAsync. Null when
-    /// shrinking it here has nothing to add.</summary>
-    public static Task<InMemoryRandomAccessStream?> ShrinkAsync(string path, int width) => Task.Run(async () =>
+    /// <param name="scene">Never a banner, whatever its shape.</param>
+    /// <param name="bars">Its film bars: how much of its height each takes.</param>
+    /// <param name="under">The page's color, blue first.</param>
+    /// <param name="wanted">Asked once it is this picture's turn: false when another is to be shown by now.</param>
+    /// <returns>How far down the screen the picture goes (1: all of it), or null when it can't be read or isn't wanted.</returns>
+    public static Task<double?> DrawAsync(string path, ScreenPicture to, bool scene, double bars, uint under, Func<bool> wanted) => Task.Run(async () =>
     {
         await Turns.WaitAsync().ConfigureAwait(false);
-        SoftwareBitmap? picture;
-        try { picture = Shrink(path, width); }
+        try { return wanted() ? DrawOnto(to, path, scene, bars, under) : null; }
         finally { Turns.Release(); }
-        if (picture is null) return null;
-        var stream = new InMemoryRandomAccessStream();
-        try
-        {
-            var options = new BitmapPropertySet
-            {
-                ["ImageQuality"] = new BitmapTypedValue(0.97f, Windows.Foundation.PropertyType.Single),
-                ["JpegYCrCbSubsampling"] = new BitmapTypedValue((byte)3, Windows.Foundation.PropertyType.UInt8), // 4:4:4
-            };
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, stream, options);
-            encoder.SetSoftwareBitmap(picture);
-            await encoder.FlushAsync();
-            stream.Seek(0);
-            return stream;
-        }
-        catch (Exception)
-        {
-            stream.Dispose();
-            return null;
-        }
-        finally { picture.Dispose(); } // its pixels go now, not at some later collection
     });
 
-    /// <summary>The picture at <paramref name="width"/> wide, or null.</summary>
-    private static unsafe SoftwareBitmap? Shrink(string path, int width)
+    private static unsafe double? DrawOnto(ScreenPicture to, string path, bool scene, double bars, uint under)
+    {
+        var pixels = NativeMemory.Alloc((nuint)to.Width * (nuint)to.Height * 4);
+        try { return Draw(path, (nint)pixels, to.Width, to.Height, scene, bars, under) is { } rows && to.Fill((nint)pixels, rows) ? (double)rows / to.Height : null; }
+        finally { NativeMemory.Free(pixels); }
+    }
+
+    /// <summary>Returns how many rows it filled, from the top.</summary>
+    private static unsafe int? Draw(string path, nint pixels, int width, int height, bool scene, double bars, uint under)
     {
         var com = CoInitializeEx(0, 0); // this thread in the multithreaded apartment, as the pool's threads are
-        nint factory = 0, decoder = 0, frame = 0, reader = 0, converter = 0, scaler = 0;
+        nint factory = 0, decoder = 0, frame = 0, whole = 0, turner = 0, converter = 0, scaler = 0;
         try
         {
             var clsid = new Guid("317d06e8-5f24-433d-bdf7-79ce68d8abc2"); // WICImagingFactory2
@@ -62,71 +49,53 @@ internal static partial class SharpPicture
                 if (((delegate* unmanaged[Stdcall]<nint, char*, Guid*, uint, int, nint*, int>)Slot(factory, 3))(
                         factory, file, null, 0x80000000, 0, &decoder) < 0) return null; // CreateDecoderFromFilename, to read
             if (((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(decoder, 13))(decoder, 0, &frame) < 0) return null;
+            var picture = frame;
 
-            uint sourceWidth, sourceHeight;
-            if (((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)Slot(frame, 3))(frame, &sourceWidth, &sourceHeight) < 0
-                || sourceHeight == 0 || sourceWidth <= width * 1.02) return null; // not larger: nothing to shrink
-
-            // A photo stored turned (its orientation tag) is turned by the BitmapImage; this would show it on its side.
-            if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(frame, 8))(frame, &reader) >= 0)
+            // A photo stored turned (its orientation tag) is turned upright.
+            if (Turned(frame) is var turn and not 0)
             {
-                var value = stackalloc byte[24]; // PROPVARIANT
-                new Span<byte>(value, 24).Clear();
-                fixed (char* name = "System.Photo.Orientation")
-                    if (((delegate* unmanaged[Stdcall]<nint, char*, byte*, int>)Slot(reader, 5))(reader, name, value) >= 0)
-                    {
-                        var turned = *(ushort*)value == 18 && *(ushort*)(value + 8) != 1; // VT_UI2, not "as stored"
-                        PropVariantClear(value);
-                        if (turned) return null;
-                    }
+                // From a copy in memory: turning reads the picture in columns, and a file would be decoded for each.
+                if (((delegate* unmanaged[Stdcall]<nint, nint, int, nint*, int>)Slot(factory, 18))(factory, frame, 2, &whole) < 0
+                    || ((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(factory, 13))(factory, &turner) < 0
+                    || ((delegate* unmanaged[Stdcall]<nint, nint, int, int>)Slot(turner, 8))(turner, whole, turn) < 0) return null;
+                picture = turner;
             }
 
-            var height = Math.Max(1, (int)Math.Round(sourceHeight * (double)width / sourceWidth));
-            var bgra = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc90f"); // 32bppBGRA
+            uint w, h;
+            if (((delegate* unmanaged[Stdcall]<nint, uint*, uint*, int>)Slot(picture, 3))(picture, &w, &h) < 0 || w == 0 || h == 0) return null;
+            var wide = !scene && (double)w * height >= (double)h * width * 1.15; // a screen shaped picture fills
+            var fills = wide ? (double)width / w : Math.Max((double)width / w, (double)height / h);
+            var scale = wide || !scene ? fills : Math.Max(fills, height / (h * (1 - 2 * bars))); // past its film bars
+            var fullWidth = Math.Max(width, (int)Math.Round(w * scale));
+            var fullHeight = Math.Max(wide ? 1 : height, (int)Math.Round(h * scale));
+
+            var pbgra = new Guid("6fddc324-4e03-4bfe-b185-3d77768dc910"); // 32bppPBGRA
             if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(factory, 10))(factory, &converter) < 0
                 || ((delegate* unmanaged[Stdcall]<nint, nint, Guid*, int, nint, double, int, int>)Slot(converter, 8))(
-                    converter, frame, &bgra, 0, 0, 0, 0) < 0) return null;
-            if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(factory, 11))(factory, &scaler) < 0
-                || ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, int, int>)Slot(scaler, 8))(
-                    scaler, converter, (uint)width, (uint)height, 4) < 0) return null; // high quality cubic
+                    converter, picture, &pbgra, 0, 0, 0, 0) < 0) return null;
+            var source = converter;
+            if (fullWidth != w || fullHeight != h)
+            {
+                if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(factory, 11))(factory, &scaler) < 0
+                    || ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, int, int>)Slot(scaler, 8))(
+                        scaler, converter, (uint)fullWidth, (uint)fullHeight, 4) < 0) return null; // high quality cubic
+                source = scaler;
+            }
 
-            // Straight into a SoftwareBitmap's own memory, which goes as soon as it is encoded: a 15 MB array each
-            // time stayed until a collection came round, which took a slideshow's memory up by over a hundred MB.
-            var picture = new SoftwareBitmap(BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Ignore);
-            var filled = false;
-            try
+            // The part that is on the screen: from the top left, and what the film bars enlarged it by goes all around.
+            var rows = Math.Min(height, fullHeight);
+            var part = stackalloc int[] { Math.Min((int)(w * (scale - fills) / 2), fullWidth - width), Math.Min((int)(h * (scale - fills) / 2), fullHeight - rows), width, rows };
+            var stride = (uint)width * 4;
+            if (((delegate* unmanaged[Stdcall]<nint, int*, uint, uint, byte*, int>)Slot(source, 7))(
+                    source, part, stride, stride * (uint)rows, (byte*)pixels) < 0) return null;
+
+            for (var y = 0; y < rows; y++)
             {
-                using var buffer = picture.LockBuffer(BitmapBufferAccessMode.Write);
-                using var reference = buffer.CreateReference();
-                var byteAccess = new Guid("5b0d3235-4dba-4d44-865e-8f1d0e4fd04d"); // IMemoryBufferByteAccess
-                if (Marshal.QueryInterface(((WinRT.IWinRTObject)reference).NativeObject.ThisPtr, in byteAccess, out var bytes) < 0)
-                    return null;
-                byte* data;
-                uint capacity;
-                try
-                {
-                    if (((delegate* unmanaged[Stdcall]<nint, byte**, uint*, int>)Slot(bytes, 3))(bytes, &data, &capacity) < 0)
-                        return null;
-                }
-                finally { Marshal.Release(bytes); }
-                var plane = buffer.GetPlaneDescription(0);
-                var first = data + plane.StartIndex;
-                if (plane.Width != width || plane.Height != height
-                    || ((delegate* unmanaged[Stdcall]<nint, nint, uint, uint, byte*, int>)Slot(scaler, 7))(
-                        scaler, 0, (uint)plane.Stride, capacity - (uint)plane.StartIndex, first) < 0) return null;
-                for (var y = 0; y < height; y++)
-                {
-                    var row = first + y * plane.Stride;
-                    for (var x = 3; x < width * 4; x += 4)
-                        if (row[x] != 255) return null; // see through parts: a JPEG can't keep them
-                }
-                filled = true;
-                return picture;
+                var row = new Span<uint>((uint*)pixels + (long)y * width, width);
+                foreach (ref var p in row)
+                    if (p < 0xFF000000) p = Over(p, under); // see through: the page shows
             }
-            finally
-            {
-                if (!filled) picture.Dispose();
-            }
+            return rows;
         }
         catch (Exception)
         {
@@ -134,13 +103,40 @@ internal static partial class SharpPicture
         }
         finally
         {
-            Release(scaler);
-            Release(converter);
-            Release(reader);
-            Release(frame);
-            Release(decoder);
-            Release(factory);
+            foreach (var one in new[] { scaler, converter, turner, whole, frame, decoder, factory }) Release(one);
             if (com >= 0) CoUninitialize();
+        }
+    }
+
+    private static uint Over(uint p, uint under)
+    {
+        var rest = 255 - (p >> 24);
+        uint Part(int shift) => Math.Min(255, ((p >> shift) & 255) + (((under >> shift) & 255) * rest + 127) / 255) << shift;
+        return 0xFF000000 | Part(0) | Part(8) | Part(16);
+    }
+
+    /// <summary>How the picture has to be turned to stand upright (WICBitmapTransformOptions).</summary>
+    private static unsafe int Turned(nint frame)
+    {
+        nint reader = 0;
+        var value = stackalloc byte[24]; // PROPVARIANT
+        new Span<byte>(value, 24).Clear();
+        try
+        {
+            if (((delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(frame, 8))(frame, &reader) < 0) return 0;
+            fixed (char* name = "System.Photo.Orientation")
+                if (((delegate* unmanaged[Stdcall]<nint, char*, byte*, int>)Slot(reader, 5))(reader, name, value) < 0
+                    || *(ushort*)value != 18 /* VT_UI2 */) return 0;
+            const int Quarter = 1, Half = 2, ThreeQuarters = 3, Mirror = 8, Flip = 16;
+            return *(ushort*)(value + 8) switch
+            {
+                2 => Mirror, 3 => Half, 4 => Flip, 5 => ThreeQuarters | Mirror, 6 => Quarter, 7 => Quarter | Mirror, 8 => ThreeQuarters, _ => 0,
+            };
+        }
+        finally
+        {
+            PropVariantClear(value);
+            Release(reader);
         }
     }
 

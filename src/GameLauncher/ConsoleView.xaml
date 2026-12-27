@@ -83,11 +83,11 @@
              into the dark below until the game's screenshots are here (ConsoleView.Home.cs). -->
         <Grid x:Name="ArtLayer" IsHitTestVisible="False" SizeChanged="ArtLayer_SizeChanged">
             <Grid x:Name="ArtFrameA" VerticalAlignment="Top" Opacity="0">
-                <Image x:Name="ArtA" Stretch="Uniform" />
+                <Grid x:Name="ArtA" />
                 <Rectangle Fill="{StaticResource ArtFade}" />
             </Grid>
             <Grid x:Name="ArtFrameB" VerticalAlignment="Top" Opacity="0">
-                <Image x:Name="ArtB" Stretch="Uniform" />
+                <Grid x:Name="ArtB" />
                 <Rectangle Fill="{StaticResource ArtFade}" />
             </Grid>
         </Grid>
@@ -314,7 +314,7 @@
              (ConsoleView.Starting.cs) -->
         <Grid x:Name="StartLayer" Background="#FF08090C" Visibility="Collapsed">
             <Grid x:Name="StartFrame" VerticalAlignment="Top">
-                <Image x:Name="StartArt" Stretch="Uniform" ImageOpened="StartArt_ImageOpened" />
+                <Grid x:Name="StartArt" />
                 <Rectangle Fill="{StaticResource ArtFade}" />
             </Grid>
             <!-- Lighter than on the home screen, now that there is only the logo to read: the picture comes up a little -->

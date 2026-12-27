@@ -2,7 +2,6 @@ using System.Numerics;
 using GameLauncher.Models;
 using GameLauncher.Services;
 using Microsoft.UI.Composition;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -358,12 +357,9 @@ public sealed partial class ConsoleView
     private const int SceneSeconds = 9;
     private static readonly TimeSpan QuickFade = TimeSpan.FromMilliseconds(420), SceneFade = TimeSpan.FromMilliseconds(1400);
 
-    private readonly Dictionary<string, BitmapImage> _art = [];
-    private readonly LinkedList<string> _artOrder = new();
     private string? _artPath;
-    private Image? _artFront;
+    private Grid? _artFront;
     private Kind _kindA, _kindB;
-    private float _barsA, _barsB; // the shown scenes' film bars (ArtLibrary.Scene.Bars)
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _artWait;
     private Game? _artNext;
     private int _revealTicket;
@@ -496,11 +492,11 @@ public sealed partial class ConsoleView
 
     /// <summary>Puts a picture on the screen: it fades in over the one before (<paramref name="slow"/>: the
     /// slideshow's long cross fade), which goes once it is covered.</summary>
-    private void ShowPicture(string? path, Kind kind, bool slow, float bars = 0)
+    private async void ShowPicture(string? path, Kind kind, bool slow, float bars = 0)
     {
         if (path == _artPath) return;
         _artPath = path;
-        _revealTicket++;
+        var ticket = ++_revealTicket;
         if (path is null)
         {
             ShadeFor(full: false, QuickFade);
@@ -508,33 +504,29 @@ public sealed partial class ConsoleView
             ArtFrameB.OpacityTransition = new ScalarTransition { Duration = QuickFade };
             ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
             _artFront = null;
+            await Task.Delay(QuickFade);
+            if (ticket != _revealTicket) return;
+            TakeOff(ArtA);
+            TakeOff(ArtB);
             return;
         }
         var incoming = ReferenceEquals(_artFront, ArtA) ? ArtB : ArtA;
+        if (await DrawPicture(path, kind, bars, () => ticket == _revealTicket) is not { } picture) return;
         var frame = FrameOf(incoming);
-        // Scenes are shown once each time around, so only banners are kept decoded for going back and forth.
-        var bitmap = kind == Kind.Banner ? ArtBitmap(path) : NewBitmap(path, 1 / (1 - 2 * bars));
-        incoming.ImageOpened -= Art_ImageOpened;
         frame.OpacityTransition = null;
         frame.Opacity = 0;
         frame.OpacityTransition = new ScalarTransition { Duration = slow ? SceneFade : QuickFade };
         Canvas.SetZIndex(frame, 1);
         Canvas.SetZIndex(FrameOf(Other(incoming)), 0);
-        if (ReferenceEquals(incoming, ArtA)) (_kindA, _barsA) = (kind, bars); else (_kindB, _barsB) = (kind, bars);
-        incoming.Source = bitmap;
+        if (ReferenceEquals(incoming, ArtA)) _kindA = kind; else _kindB = kind;
+        Put(incoming, picture);
         _artFront = incoming;
-        if (bitmap.PixelWidth > 0) Reveal(incoming);
-        else incoming.ImageOpened += Art_ImageOpened;
+        Reveal(incoming);
     }
 
-    private void Art_ImageOpened(object sender, RoutedEventArgs e)
-    {
-        if (sender is Image image && ReferenceEquals(image, _artFront)) Reveal(image);
-    }
-
-    private Grid FrameOf(Image image) => ReferenceEquals(image, ArtA) ? ArtFrameA : ArtFrameB;
-    private Image Other(Image image) => ReferenceEquals(image, ArtA) ? ArtB : ArtA;
-    private Kind KindOf(Image image) => ReferenceEquals(image, ArtA) ? _kindA : _kindB;
+    private Grid FrameOf(Grid image) => ReferenceEquals(image, ArtA) ? ArtFrameA : ArtFrameB;
+    private Grid Other(Grid image) => ReferenceEquals(image, ArtA) ? ArtB : ArtA;
+    private Kind KindOf(Grid image) => ReferenceEquals(image, ArtA) ? _kindA : _kindB;
 
     private void ArtLayer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -561,7 +553,7 @@ public sealed partial class ConsoleView
         WashLayer.Opacity = !full ? 1 : _pageGame is null ? FullWash : PageWash;
     }
 
-    private async void Reveal(Image image)
+    private async void Reveal(Grid image)
     {
         var height = Fit(image);
         var frame = FrameOf(image);
@@ -587,41 +579,29 @@ public sealed partial class ConsoleView
         if (ticket != _revealTicket) return; // another picture came meanwhile and has taken over
         under.OpacityTransition = null;
         under.Opacity = 0;
+        TakeOff(Other(image));
     }
 
     /// <summary>
-    /// A banner wider than the screen (about 3 to 1) spans the width at its own shape, at the top, fading out
-    /// below: filling the height would blow it up past its pixels and cut most of it away. A scene, or art as tall
-    /// as the screen, fills it, and only its lowest part is shaded, so the picture still leads; a scene with black
-    /// film bars is enlarged until they are off the screen. Returns the art's height on screen.
+    /// A banner wider than the screen (about 3 to 1) spans its width at the top and fades out below (drawn that way
+    /// already: Services/SharpPicture.cs). A scene, or art as tall as the screen, fills it, and only its lowest part is
+    /// shaded, so the picture still leads. Returns the art's height on screen.
     /// </summary>
-    private double Fit(Image image) =>
-        FitPicture(image, FrameOf(image), KindOf(image) == Kind.Scene, ReferenceEquals(image, ArtA) ? _barsA : _barsB);
+    private double Fit(Grid image) => FitPicture(image, FrameOf(image));
 
-    private double FitPicture(Image image, Grid frame, bool scene, float sceneBars)
+    private double FitPicture(Grid image, Grid frame)
     {
-        double width = ArtLayer.ActualWidth, height = ArtLayer.ActualHeight;
-        if (image.Source is not BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } bitmap || width <= 0 || height <= 0)
-            return height;
-        var wide = !scene && bitmap.PixelWidth * height >= bitmap.PixelHeight * width * 1.15; // a screen shaped picture fills
-        image.Stretch = wide ? Stretch.Uniform : Stretch.UniformToFill;
-        var bars = scene ? sceneBars : 0;
-        double w = bitmap.PixelWidth, h = bitmap.PixelHeight;
-        var zoom = bars > 0 ? Math.Max(width / w, height / (h * (1 - 2 * bars))) / Math.Max(width / w, height / h) : 1;
-        if (zoom > 1.001)
-        {
-            image.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
-            image.RenderTransform = new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
-        }
-        else image.RenderTransform = null;
+        var height = ArtLayer.ActualHeight;
+        if (PictureOn(image) is not { } picture || height <= 0) return height;
+        var wide = picture.Foot < 1;
+        var shown = picture.Foot * height;
+
+        _drawn[image].Size = new Vector2((float)ArtLayer.ActualWidth, (float)(picture.Foot * picture.Pixels.Height * ArtLayer.ActualWidth / picture.Pixels.Width));
         // A banner's frame still fills the screen, dark under the banner, so as it fades in it covers the picture
         // before it whole. Ending at the banner's foot, it showed the new picture's top over the old one's bottom
         // until the fade was done, and then the bottom changed.
-        var shown = wide ? width * bitmap.PixelHeight / bitmap.PixelWidth : height;
         frame.VerticalAlignment = VerticalAlignment.Stretch;
         frame.Background = wide ? Stage.Background : null;
-        image.VerticalAlignment = wide ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        image.Height = wide ? shown : double.NaN;
         if (frame.Children.Count > 1 && frame.Children[1] is FrameworkElement fade) // the fade into the dark below
         {
             fade.Opacity = wide ? 1 : 0;
@@ -629,66 +609,6 @@ public sealed partial class ConsoleView
             fade.Height = wide ? shown : double.NaN;
         }
         return shown;
-    }
-
-    private BitmapImage ArtBitmap(string path)
-    {
-        // One kept from a smaller screen (or another display) is decoded again at this one's size.
-        if (_art.TryGetValue(path, out var known) && known.DecodePixelWidth >= DecodeWidth(1))
-        {
-            _artOrder.Remove(path);
-            _artOrder.AddFirst(path);
-            return known;
-        }
-        var bitmap = NewBitmap(path);
-        _art[path] = bitmap;
-        _artOrder.Remove(path);
-        _artOrder.AddFirst(path);
-        while (_artOrder.Count > 5)
-        {
-            _art.Remove(_artOrder.Last!.Value);
-            _artOrder.RemoveLast();
-        }
-        return bitmap;
-    }
-
-    /// <summary>Decoded at the screen's width, which is the size it is shown at either way (times <paramref name="zoom"/>
-    /// for a picture shown enlarged past its film bars, so it stays as sharp). A larger picture is shrunk to it with
-    /// the sharper filter first (SharpPicture), so its pixels come a moment later: the picture shows once they are
-    /// here, as it waits for any picture to be decoded.</summary>
-    private BitmapImage NewBitmap(string path, double zoom = 1)
-    {
-        var width = DecodeWidth(zoom);
-        var bitmap = new BitmapImage { DecodePixelWidth = width };
-        Fill(bitmap, path, width);
-        return bitmap;
-    }
-
-    private static async void Fill(BitmapImage bitmap, string path, int width)
-    {
-        using var sharp = await SharpPicture.ShrinkAsync(path, width);
-        if (sharp is not null)
-            try
-            {
-                await bitmap.SetSourceAsync(sharp);
-                return;
-            }
-            catch (Exception) { } // the BitmapImage reads the file itself, as below
-        bitmap.UriSource = new Uri(path);
-    }
-
-    /// <summary>
-    /// The screen's width in pixels, times <paramref name="zoom"/>. The view's own width isn't enough: as console
-    /// mode opens, the picture of the game it opens on is asked for before the view has been laid out (its width is
-    /// still 0), so the display the window fills says how wide it will be. Going by the view alone, that picture was
-    /// decoded at a fixed 1280 pixels and kept that way, which showed as blocky on a larger screen.
-    /// </summary>
-    private int DecodeWidth(double zoom)
-    {
-        var pixels = ActualWidth * (XamlRoot?.RasterizationScale ?? 1);
-        if (XamlRoot?.ContentIslandEnvironment is { } island)
-            pixels = Math.Max(pixels, DisplayArea.GetFromWindowId(island.AppWindowId, DisplayAreaFallback.Nearest).OuterBounds.Width);
-        return (int)Math.Ceiling(Math.Max(pixels, 1280) * zoom);
     }
 
     // ---------- Music: the focused game's own, else the launcher's theme ----------

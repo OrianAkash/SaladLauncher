@@ -5,7 +5,6 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace GameLauncher;
 
@@ -27,8 +26,6 @@ public sealed partial class ConsoleView
     private GameStart? _follow; // the game that is on screen now, until it closed and we are back
     private bool _curtain;
     private Game? _startGame;
-    private Kind _startKind;
-    private float _startBars;
     private int _startTicket;
 
     /// <summary>Starts a game: the button gives, a small chime, the music bows out under it, and the loading screen.</summary>
@@ -62,6 +59,7 @@ public sealed partial class ConsoleView
                 if (!on && _resuming) return; // on its way there
                 Curtain(on, on ? 0 : 240);
             }),
+            leaving: () => After(TakeBack),
             home: () => After(BackHome),
             done: () => After(FollowOver));
     }
@@ -151,6 +149,7 @@ public sealed partial class ConsoleView
     /// <summary>Black over everything while the game is in front of it, so what shows the moment the game closes is black.</summary>
     private void Curtain(bool on, int ms)
     {
+        if (on) LetGoSoon(); else TakeBack();
         if (on == _curtain) return;
         _curtain = on;
         if (ms > 0) FadeTo(BackBlack, on ? 1 : 0, ms);
@@ -192,7 +191,7 @@ public sealed partial class ConsoleView
         }
         StartLayer.Visibility = Visibility.Collapsed;
         StartRing.IsActive = false;
-        StartArt.Source = null;
+        TakeOff(StartArt);
         StartLogo.Source = null;
         ElementCompositionPreview.SetElementChildVisual(StartWash, null);
         _startGame = null;
@@ -204,35 +203,30 @@ public sealed partial class ConsoleView
         FadeTo(StartRow, on ? 1 : 0, 400);
     }
 
-    private void ShowStartArt(Game game, bool here)
+    private async void ShowStartArt(Game game, bool here)
     {
-        BitmapImage? picture = null;
-        (_startKind, _startBars) = (Kind.Banner, 0);
-        if (here && _artFront is { Source: BitmapImage { PixelWidth: > 0 } shown } front)
-            (picture, _startKind, _startBars) = (shown, KindOf(front), ReferenceEquals(front, ArtA) ? _barsA : _barsB);
-        else if (ArtLibrary.KnownScenes(game.Id) is { Scenes: { Count: > 0 } scenes })
-            (picture, _startKind, _startBars) = (NewBitmap(scenes[0].File, 1 / (1 - 2 * scenes[0].Bars)), Kind.Scene, scenes[0].Bars);
-        else if (game.HeroPath is { } hero) picture = ArtBitmap(hero);
-
-        var ready = picture is { PixelWidth: > 0 };
+        var ready = here && _artFront is { } front && PictureOn(front) is { Path: { } path } shown && path == _artPath ? shown : null;
         StartFrame.OpacityTransition = null;
-        StartFrame.Opacity = ready ? 1 : 0;
+        StartFrame.Opacity = ready is null ? 0 : 1;
         StartFrame.OpacityTransition = new ScalarTransition { Duration = QuickFade };
-        StartArt.Source = picture;
-        if (ready) FitStart();
+        if (ready is null)
+        {
+            var ticket = _startTicket;
+            ArtLibrary.Scene? scene = ArtLibrary.KnownScenes(game.Id) is { Scenes: { Count: > 0 } scenes } ? scenes[0] : null;
+            if ((scene?.File ?? game.HeroPath) is not { } file
+                || await DrawPicture(file, scene is null ? Kind.Banner : Kind.Scene, scene?.Bars ?? 0, () => ticket == _startTicket) is not { } drawn) return;
+            Put(StartArt, drawn);
+            StartFrame.Opacity = 1;
+        }
+        else Put(StartArt, ready);
+        FitStart();
     }
 
     private void FitStart()
     {
-        var full = FitPicture(StartArt, StartFrame, _startKind == Kind.Scene, _startBars) >= ArtLayer.ActualHeight;
+        var full = FitPicture(StartArt, StartFrame) >= ArtLayer.ActualHeight;
         StartUnder.Opacity = full ? FullShade : 0.6; // the same as on the home screen
         StartWash.Opacity = full ? FullWash : 1;
-    }
-
-    private void StartArt_ImageOpened(object sender, RoutedEventArgs e)
-    {
-        FitStart();
-        StartFrame.Opacity = 1;
     }
 
     private void StartLogo_ImageFailed(object sender, ExceptionRoutedEventArgs e)

@@ -214,6 +214,33 @@ internal static unsafe partial class Native
     /// <summary>Gives the front to another window. Only works while this program has it.</summary>
     public static void GiveFront(nint window) => SetForegroundWindow(window);
 
+    // ---------- What is drawn in the launcher's window ----------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowEx(nint parent, nint after, string kind, string? title);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out Rect area);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>WinUI draws into a window inside the launcher's. Made a sixteenth as wide and as high (the same shape, so
+    /// the page is laid out the same), it needs next to nothing of the graphics card's memory. Around it the launcher's
+    /// window is black. WinUI sizes it itself whenever the launcher's window changes.</summary>
+    public static void DrawSmall(nint window, bool on)
+    {
+        var inside = FindWindowEx(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null);
+        if (inside == 0 || !GetClientRect(window, out var area) || area.Right < 16 || area.Bottom < 16) return;
+        var by = on ? 16 : 1;
+        SetWindowPos(inside, 0, 0, 0, area.Right / by, area.Bottom / by, 0x16 /* SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE */);
+    }
+
     // ---------- Quick launch's window ----------
 
     [LibraryImport("dwmapi.dll")]

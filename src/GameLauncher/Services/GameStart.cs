@@ -60,7 +60,7 @@ internal sealed unsafe partial class GameStart
     private readonly long _began = Environment.TickCount64;
     private readonly HashSet<nint> _windowsBefore;
     private readonly Action<bool> _behind;
-    private readonly Action _home, _done;
+    private readonly Action _going, _home, _done;
     private volatile bool _stop, _replaced, _leaving, _back, _resume;
     private volatile TaskCompletionSource<bool>? _close; // somebody waits for the game to be closed
     private long _closeSince;
@@ -95,12 +95,13 @@ internal sealed unsafe partial class GameStart
     /// <param name="over">It ended.</param>
     /// <param name="again">The store forgot the game: ask it once more.</param>
     /// <param name="behind">The game is in front, over all of the launcher (true), or the user went to another window.</param>
+    /// <param name="leaving">The game's window went: it closed, or makes a new one.</param>
     /// <param name="home">The game closed: the launcher has to take the front.</param>
     /// <param name="done">Nothing more comes from here. All of them are called on this class' own thread.</param>
     public GameStart(nint window, string name, string? folder, Action black, Action<bool> aside, Action<End> over, Action again,
-                     Action<bool> behind, Action home, Action done)
+                     Action<bool> behind, Action leaving, Action home, Action done)
     {
-        (_behind, _home, _done) = (behind, home, done);
+        (_behind, _going, _home, _done) = (behind, leaving, home, done);
         (_window, _name, _black, _aside, _over, _again) = (window, name, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
         _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
@@ -528,6 +529,7 @@ internal sealed unsafe partial class GameStart
                     nextPrograms = 0;
                     _leaving = !home; // the home screen is up already, and stays usable
                     Cover();
+                    _going();
                 }
                 var ended = program == 0 ? !_game.Contains(pid) : WaitForSingleObject(program, 0) == 0;
                 if (!ended) ran = now;

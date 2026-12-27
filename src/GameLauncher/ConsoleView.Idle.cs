@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace GameLauncher;
 
@@ -145,7 +144,7 @@ public sealed partial class ConsoleView
     private bool _idle;
     private int _idleTicket;
     private Grid? _idleArt, _idleDesign;                 // all of it, and the 1080 high canvas for the clock
-    private readonly Image[] _idleImage = new Image[2];  // the one on screen and the one fading in over it, in turns
+    private readonly Grid[] _idleImage = new Grid[2];    // the one on screen and the one fading in over it, in turns
     private readonly Grid[] _idleFrame = new Grid[2];
     private int _idleFront;
     private StackPanel? _idleTime;
@@ -179,12 +178,11 @@ public sealed partial class ConsoleView
 
         // The picture that is there stays, and the menus go from in front of it. One that doesn't fill the screen makes way
         // for one that does.
-        if (_artFront is { Source: BitmapImage { PixelWidth: > 0 } shown } front
-            && (pictures.Count == 0 || KindOf(front) == Kind.Scene || shown.PixelWidth * ArtLayer.ActualHeight < shown.PixelHeight * ArtLayer.ActualWidth * 1.15))
+        if (_artFront is { } front && PictureOn(front) is { Path: { } path } shown && (pictures.Count == 0 || shown.Foot >= 1))
         {
-            _idleComing = new IdlePicture(_sceneGameId ?? "", _artPath ?? "", ReferenceEquals(front, ArtA) ? _barsA : _barsB, KindOf(front));
-            _idleImage[0].Source = shown;
-            FitPicture(_idleImage[0], _idleFrame[0], _idleComing.Kind == Kind.Scene, _idleComing.Bars);
+            _idleComing = new IdlePicture(_sceneGameId ?? "", path, 0, KindOf(front));
+            Put(_idleImage[0], shown);
+            FitPicture(_idleImage[0], _idleFrame[0]);
             _idleFrame[0].OpacityTransition = null;
             _idleFrame[0].Opacity = 1;
             ShowIdle();
@@ -228,7 +226,7 @@ public sealed partial class ConsoleView
         }
         _idleArt!.Visibility = Visibility.Collapsed;
         if (!_sleepSoon) IdleLayer.Visibility = Visibility.Collapsed;
-        foreach (var image in _idleImage) image.Source = null; // the pictures are large
+        foreach (var image in _idleImage) TakeOff(image);
     }
 
     /// <summary>The pictures that are here, a different game each time, the games in a new order every time. Only screen
@@ -247,7 +245,7 @@ public sealed partial class ConsoleView
         return list;
     }
 
-    private void NextIdlePicture()
+    private async void NextIdlePicture()
     {
         if (_idlePictures.Count == 0) return;
         var next = _idlePictures[_idleNext++ % _idlePictures.Count];
@@ -255,23 +253,17 @@ public sealed partial class ConsoleView
         for (var i = 0; i < _idlePictures.Count && next.Game == _idleComing.Game; i++) next = _idlePictures[_idleNext++ % _idlePictures.Count];
         if (next.File == _idleComing.File) return; // the only one
         _idleComing = next;
-        var image = _idleImage[1 - _idleFront];
-        image.ImageOpened -= IdlePicture_Opened;
-        image.ImageOpened += IdlePicture_Opened;
-        image.Source = NewBitmap(next.File, 1 / (1 - 2 * next.Bars));
-    }
-
-    /// <summary>It is decoded: a long fade in over the one before, which goes once it is covered.</summary>
-    private async void IdlePicture_Opened(object sender, RoutedEventArgs e)
-    {
-        if (!_idle || sender is not Image image || !ReferenceEquals(image, _idleImage[1 - _idleFront])) return;
-        image.ImageOpened -= IdlePicture_Opened;
         var ticket = _idleTicket;
+        var image = _idleImage[1 - _idleFront];
+        if (await DrawPicture(next.File, next.Kind, next.Bars, () => ticket == _idleTicket) is not { } picture) return;
+
+        // A long fade in over the one before, which goes once it is covered.
         var before = _idleFront;
         _idleFront = 1 - before;
         var frame = _idleFrame[_idleFront];
-        FitPicture(image, frame, _idleComing.Kind == Kind.Scene, _idleComing.Bars);
-        var first = _idleImage[before].Source is null;
+        var first = PictureOn(_idleImage[before]) is null;
+        Put(image, picture);
+        FitPicture(image, frame);
         Canvas.SetZIndex(frame, 1);
         Canvas.SetZIndex(_idleFrame[before], 0);
         frame.OpacityTransition = null;
@@ -300,7 +292,7 @@ public sealed partial class ConsoleView
         if (ticket != _idleTicket) return;
         _idleFrame[before].OpacityTransition = null;
         _idleFrame[before].Opacity = 0;
-        _idleImage[before].Source = null;
+        TakeOff(_idleImage[before]);
     }
 
     // ---------- The clock ----------
@@ -361,7 +353,7 @@ public sealed partial class ConsoleView
         _idleArt.Children.Add(pictures);
         for (var i = 0; i < 2; i++)
         {
-            _idleImage[i] = new Image { Stretch = Stretch.UniformToFill };
+            _idleImage[i] = new Grid();
             _idleFrame[i] = new Grid { VerticalAlignment = VerticalAlignment.Top, Opacity = 0 };
             _idleFrame[i].Children.Add(_idleImage[i]);
             _idleFrame[i].Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = (Brush)Resources["ArtFade"] });

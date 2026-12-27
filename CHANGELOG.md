@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Console mode uses much less graphics memory, above all while a game runs. Before, Task Manager's "Dedicated GPU memory" for the launcher grew with every game you moved past and could pass 900 MB. About half of that was really in use, and the rest was memory already given back that Windows kept counting. Now it stays about the same however long you look around, and most of what the launcher's window needs goes to the game while you play.
+
 ## [1.7.0] - 2026-12-25
 
 ### Added

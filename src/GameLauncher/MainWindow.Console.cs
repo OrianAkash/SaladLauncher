@@ -243,6 +243,8 @@ public sealed partial class MainWindow : IConsoleHost
 
     public bool MessageOpen => _toastShown || _dialogOpen;
 
+    public void DrawSmall(bool on) => Native.DrawSmall(WinRT.Interop.WindowNative.GetWindowHandle(this), on);
+
     nint IConsoleHost.Window => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
     /// <summary>Called when the library changes (a scan, a game played) so console mode can follow.</summary>

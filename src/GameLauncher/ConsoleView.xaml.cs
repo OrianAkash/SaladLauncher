@@ -35,6 +35,9 @@ internal partial interface IConsoleHost
     void ShowMessage(string title, string text);
     /// <summary>The launcher's window.</summary>
     nint Window { get; }
+    /// <summary>What is drawn in the window at a fraction of its size, while a game covers it, or at its own again. The
+    /// window itself stays as it is.</summary>
+    void DrawSmall(bool on);
     /// <summary>Turbo for games started from console mode (on when console mode opens).</summary>
     bool ConsoleTurbo { get; set; }
     void LeaveConsole();
@@ -185,6 +188,7 @@ public sealed partial class ConsoleView : UserControl
         _closing = false;
         Curtain(false, 0);
         HideStart(instant: true);
+        LeavePictures();
     }
 
     private bool _windowActive = true;
@@ -233,6 +237,7 @@ public sealed partial class ConsoleView : UserControl
     internal void GamesChanged()
     {
         if (Visibility != Visibility.Visible) return;
+        if (_small) { _shelfStale = true; return; } // behind a game: once it is seen again
         // The highlight stays on its game, wherever that is in the row now (a scan makes new copies, so by id). A game
         // that is gone leaves it where it was.
         var index = FocusedShelfGame is { } focused ? ShelfGames().FindIndex(g => g.Id == focused.Id) : _shelfIndex;
