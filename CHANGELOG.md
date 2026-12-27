@@ -4,6 +4,25 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- When a game's launcher or a store shows a window that can only be clicked, the controller is a mouse in it: the left stick moves the pointer, **A** clicks and drags, and the right stick scrolls. That goes for a window that comes up while a game starts, and for a message right after a game closed, such as a store asking which save to keep.
+- **Look for new games** in the settings of console mode's quick menu. Console mode also looks by itself when it opens, after a game and after the PC slept, so a game you just installed shows up without going to the desktop.
+
+### Changed
+
+- The picture stays up while a game's own launcher gets it ready (building shaders, signing in), as in GTA VI, Red Dead Redemption 2 and God of War III. The first start with this version still shows that window. If it goes by itself, it stays behind the picture from then on, with a line that says the game is still getting ready. When it takes clearly longer than it did, or once you clicked something in it, it shows as before.
+- Restart and Shut down in console mode close the open game first and no longer wait forever for an app that refuses to close. The question says that anything not saved is lost.
+- Console mode's music fades out after 15 minutes without a press, so it no longer keeps the PC awake, and comes back with the next one.
+
+### Fixed
+
+- Errors and warnings in console mode are large enough to read from the couch, close with any button and leave by themselves. Before, only the mouse could close them, and the idle screen never came while one was up.
+- A game that doesn't start, or closes again before it was on screen, now says so in console mode and offers to try again. If you go back with **B** while a game is starting and it opens after all, **Resume** and **Close game** are there for it, and a second game isn't started on top of it.
+- **Close and play** in console mode could bring the launcher over the new game when Turbo was set to Always off for it.
+- Pressing **F11** twice quickly no longer leaves an empty screen.
+- A store that can't be read for a moment keeps its games in the library.
+
 ## [1.7.1] - 2026-12-28
 
 ### Fixed
