@@ -56,11 +56,12 @@ public sealed partial class ConsoleView
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
         void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });
-        return start = new GameStart(_host.Window, game.Name, Turbo.GameFolder(game), viaStore: game.LaunchTarget.Contains("://", StringComparison.Ordinal),
+        return start = new GameStart(_host.Window, game.Id, game.Name, Turbo.GameFolder(game), viaStore: game.LaunchTarget.Contains("://", StringComparison.Ordinal),
             black: () => OnScreen(() => FadeTo(StartBlack, 1, 200)),
             aside: aside => OnScreen(() => ShowStartRing(!aside)),
             over: end => OnScreen(() => StartOver(end)),
             again: () => OnScreen(() => _host.AskAgain(game)),
+            readying: () => OnScreen(() => SayStart("The game is still getting ready")),
             opened: there => After(() => OpenedAfterAll(game, there)),
             behind: on => After(() =>
             {
@@ -131,8 +132,14 @@ public sealed partial class ConsoleView
     private async void SayStillStarting(int ticket)
     {
         await Task.Delay(TimeSpan.FromSeconds(StillStartingAfter));
-        if (ticket != _startTicket || _start is null) return;
-        StartNote.Text = "Still starting";
+        if (ticket == _startTicket && _start is not null && StartNote.Text.Length == 0) SayStart("Still starting");
+    }
+
+    /// <summary>A few words next to the ring.</summary>
+    private void SayStart(string text)
+    {
+        if (StartNote.Text == text) return;
+        StartNote.Text = text;
         FadeTo(StartNote, 0.88f, 300, from: 0);
     }
 

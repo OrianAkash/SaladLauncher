@@ -19,6 +19,9 @@ namespace GameLauncher.Services;
 ///   black fades away over the running game, and the launcher ends up right behind it.
 /// - It steps aside, still full screen but no longer on top, when another window keeps the front: a store asking
 ///   something, an error, the game's own launcher. If the game's window opens after that, it covers again until it draws.
+/// - The game's own launcher often needs nobody either: it builds shaders and opens the game. A window of it that went by
+///   itself once, without a click or a key, stays behind the loading screen from then on (StartWindows). When it takes
+///   clearly longer than it did, or somebody presses a key in it, it gets the screen as before.
 /// - Epic's launcher and the EA app show windows that ask nothing (EA's banner, the EA app itself once the game runs,
 ///   Epic updating itself): those stay behind it. What Epic is up to comes from its log (EpicLog); when an update made it
 ///   forget the game, it is asked once more.
@@ -53,7 +56,7 @@ internal sealed unsafe partial class GameStart
     private const int StillComingMs = 600_000, StillGoneMs = 60_000; // how long it is waited for quietly: never seen, or gone again
 
     private readonly nint _window;
-    private readonly string _name;
+    private readonly string _id, _name;
     private readonly string? _folder;
     private readonly Action _black;
     private readonly Action<bool> _aside;
@@ -63,7 +66,7 @@ internal sealed unsafe partial class GameStart
     private readonly long _began = Environment.TickCount64;
     private readonly HashSet<nint> _windowsBefore;
     private readonly Action<bool> _behind;
-    private readonly Action _going, _home, _done;
+    private readonly Action _readying, _going, _home, _done;
     private readonly Action<bool> _opened;
     private readonly bool _viaStore;
     private volatile bool _stop, _replaced, _leaving, _back, _resume;
@@ -98,6 +101,7 @@ internal sealed unsafe partial class GameStart
     /// <param name="window">The launcher's window, full screen.</param>
     /// <param name="folder">The game's folder (Turbo.GameFolder), or null when it isn't known.</param>
     /// <param name="viaStore">A store is asked to start it, which takes longer.</param>
+    /// <param name="readying">Its own launcher is up behind the loading screen, and is left to it.</param>
     /// <param name="black">The loading screen has to turn black now, in <see cref="BlackMs"/>.</param>
     /// <param name="aside">It is no longer on top (true), or on top again.</param>
     /// <param name="over">It ended.</param>
@@ -108,11 +112,11 @@ internal sealed unsafe partial class GameStart
     /// <param name="leaving">The game's window went: it closed, or makes a new one.</param>
     /// <param name="home">The game closed: the launcher has to take the front.</param>
     /// <param name="done">Nothing more comes from here. All of them are called on this class' own thread.</param>
-    public GameStart(nint window, string name, string? folder, bool viaStore, Action black, Action<bool> aside, Action<End> over, Action again,
-                     Action<bool> opened, Action<bool> behind, Action leaving, Action home, Action done)
+    public GameStart(nint window, string id, string name, string? folder, bool viaStore, Action black, Action<bool> aside, Action<End> over, Action again,
+                     Action readying, Action<bool> opened, Action<bool> behind, Action leaving, Action home, Action done)
     {
-        (_opened, _behind, _going, _home, _done) = (opened, behind, leaving, home, done);
-        _viaStore = viaStore;
+        (_readying, _opened, _behind, _going, _home, _done) = (readying, opened, behind, leaving, home, done);
+        (_id, _viaStore) = (id, viaStore);
         (_window, _name, _black, _aside, _over, _again) = (window, name, black, aside, over, again);
         _folder = folder is null ? null : folder + Path.DirectorySeparatorChar;
         _windowsBefore = OpenWindows().Select(w => w.Handle).ToHashSet();
@@ -194,6 +198,8 @@ internal sealed unsafe partial class GameStart
         try
         {
             FindPrograms();
+            _known = StartWindows.Of(_id);
+            Touched(); // what was pressed until now isn't about any window of the game
             _counting = FrameRate.CanCount && FrameCounter.Use() == 0;
             Say(_counting ? "loading screen up" : "loading screen up, frames not counted");
             end = Watch();
@@ -217,6 +223,7 @@ internal sealed unsafe partial class GameStart
             _over(end);
             if (_counting) FrameCounter.Done();
         }
+        Learn(end);
         FollowToTheEnd();
     }
 
@@ -342,6 +349,7 @@ internal sealed unsafe partial class GameStart
         var front = Native.InFront();
         var frontPid = front == 0 ? 0 : PidOf(front);
         var mine = front == 0 || frontPid == Environment.ProcessId;
+        WatchOwn(windows, front, now);
 
         // The game's window: one that fills its screen, the one in front first.
         nint big = 0;
@@ -359,7 +367,7 @@ internal sealed unsafe partial class GameStart
             _drawing.Clear();
             if (big != 0) Say($"game window ({KindOf(big)}, {Path.GetFileName(PathOf(PidOf(big)))}), in front: {(mine ? "the launcher" : Path.GetFileName(PathOf(frontPid)))}");
         }
-        var storeDone = _game.Count > 0 && IsEpicOrEa(frontPid); // it still has the front, with nothing left to do
+        var storeDone = _game.Count > 0 && (IsEpicOrEa(frontPid) || IsKept(front)); // it still has the front, with nothing left to do
 
         if (big != 0)
         {
@@ -428,7 +436,7 @@ internal sealed unsafe partial class GameStart
                          : IsEpicOrEa(frontPid) ? PatienceWithStore(other, frontPid, Patience)
                          : _windowsBefore.Contains(other) && !Turbo.IsStoreLauncher(PathOf(frontPid)) && !IsSteam(frontPid) ? SwitchPatience
                          : Patience;
-            if (_covering && now - _oddSince >= patience) StepAside(other);
+            if (_covering && now - _oddSince >= patience && !Keep(other, now)) StepAside(other);
         }
         if (_covering && big == 0 && WaitingWindow(windows, front, now) is var waiting and not 0) StepAside(waiting);
 
@@ -437,8 +445,168 @@ internal sealed unsafe partial class GameStart
         var patient = _gameSeen ? _storeSeen ? GoneToStoreAfter : GoneAfter // it can start itself again through its store
                     : _storeSeen || _epic.Known ? NothingFromStoreAfter : _viaStore ? NothingFromLinkAfter : NothingAfter;
         if (now - _quietSince > patient) return _gameSeen ? End.Closed : End.NeverStarted;
-        if (_covering ? now - _coverSince > CoverAtMost : now - _asideSince > AsideAtMost) return End.TooSlow;
+        if (_covering ? now - _coverSince > CoverAtMost && !_keeping : now - _asideSince > AsideAtMost) return End.TooSlow;
         return null;
+    }
+
+    // ---------- Its own launcher ----------
+
+    /// <summary>A window of the game's own launcher, as long as it is up.</summary>
+    private sealed class Own(StartWindow what, long since, bool elevated)
+    {
+        public readonly StartWindow What = what;
+        public readonly long Since = since;
+        /// <summary>It runs with more rights than the launcher, so Windows doesn't tell what is pressed in it.</summary>
+        public readonly bool Elevated = elevated;
+        public long Gone;             // or it became the game itself
+        public bool Front, Touched, Kept, Late;
+    }
+
+    private readonly Dictionary<nint, Own> _own = [];
+    private List<StartWindow> _known = [];
+    private bool _keeping; // one is up behind the loading screen, and all is well
+
+    /// <summary>Which of its windows are up, for how long, and whether somebody uses them.</summary>
+    private void WatchOwn(List<Open> windows, nint front, long now)
+    {
+        _keeping = false;
+        foreach (var w in windows)
+        {
+            var filled = FillsScreen(w);
+            if (!_own.TryGetValue(w.Handle, out var own))
+            {
+                if (filled || !IsOwnLauncher(w)) continue;
+                var what = new StartWindow { Program = Path.GetFileName(PathOf(w.Pid)), Kind = StartWindows.Plain(KindOf(w.Handle)) };
+                _own[w.Handle] = own = new Own(what, now, HasMoreRights(w.Pid));
+            }
+            if (filled) { if (own.Gone == 0) own.Gone = now; continue; }
+            own.Gone = 0;
+            own.Front |= w.Handle == front;
+            (own.What.Width, own.What.Height) = (w.Area.Right - w.Area.Left, w.Area.Bottom - w.Area.Top);
+            if (StartWindows.Words(TitleOf(w.Handle)) is var title && !own.What.Titles.Contains(title) && own.What.Titles.Count < 6) own.What.Titles.Add(title);
+        }
+        foreach (var (window, own) in _own)
+            if (own.Gone == 0 && !windows.Exists(w => w.Handle == window)) own.Gone = now;
+
+        // Clicks on the loading screen aren't for what is behind it, keys are.
+        var (clicked, typed) = Touched();
+        if (_own.TryGetValue(front, out var used) && !used.Touched && now - used.Since > 400 && (typed || (clicked && !_covering)))
+        {
+            used.Touched = true;
+            Say($"somebody uses {used.What.Program}");
+        }
+    }
+
+    /// <summary>A window the game's own launcher opened since Play: from the game's folder, or Rockstar's and Ubisoft's launchers,
+    /// which start games from other stores too. Never a message box, and never the store the game was asked of: those ask.</summary>
+    private bool IsOwnLauncher(Open w)
+    {
+        if (_windowsBefore.Contains(w.Handle) || PathOf(w.Pid) is not { Length: > 0 } path || IsSteam(w.Pid) || IsEpicOrEa(w.Pid)) return false;
+        if (!(_folder is not null && path.StartsWith(_folder, StringComparison.OrdinalIgnoreCase))
+            && !path.Contains(@"\Rockstar Games\", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains(@"\Ubisoft Game Launcher\", StringComparison.OrdinalIgnoreCase)) return false;
+        return KindOf(w.Handle) != "#32770" && !IsQuiet(w.Handle);
+    }
+
+    /// <summary>Stays behind the loading screen: it went by itself before, and doesn't take clearly longer now.</summary>
+    private bool Keep(nint window, long now)
+    {
+        if (!_own.TryGetValue(window, out var own) || own.Touched || _known.Find(own.What.Is) is not { } known) return false;
+        var allowed = StartWindows.Allowed(known);
+        if (now - own.Since > allowed)
+        {
+            if (!own.Late) Say($"{own.What.Program} takes longer than the {known.Took.Max() / 1000.0:0.0} s it took");
+            own.Late = true;
+            return false;
+        }
+        if (!own.Kept)
+        {
+            own.Kept = true;
+            Say($"{own.What.Program} ({own.What.Kind}) stays behind the loading screen, it went by itself after {known.Took[^1] / 1000.0:0.0} s last time");
+            _readying();
+        }
+        return _keeping = true;
+    }
+
+    private bool IsKept(nint window) => _own.TryGetValue(window, out var own) && own is { Kept: true, Touched: false };
+
+    /// <summary>What this start showed about them. Only one that ended with the game on screen says that they need nobody.</summary>
+    private void Learn(End end)
+    {
+        if (_own.Count == 0) return;
+        try
+        {
+            var now = Environment.TickCount64;
+            List<StartWindow> went = [], asked = [];
+            foreach (var own in _own.Values)
+            {
+                // One that was hidden in a start that failed may have been what it failed for.
+                if (own.Touched || (own.Kept && end is End.NeverStarted or End.Closed or End.TooSlow)) { asked.Add(own.What); continue; }
+                if (end != End.Playing || !own.Front) continue;
+                if (own.Elevated && LastInput() > own.Since) continue; // it may have been for it
+                var took = (int)((own.Gone != 0 ? own.Gone : now) - own.Since);
+                if (took < 1000) continue; // gone before it could be in the way
+                if (went.Find(own.What.Is) is { } same) { same.Took[0] = Math.Max(same.Took[0], took); continue; }
+                own.What.Took = [took];
+                went.Add(own.What);
+            }
+            foreach (var window in went) Say($"{window.Program} ({window.Kind}) went by itself after {window.Took[0] / 1000.0:0.0} s");
+            foreach (var window in asked.Where(a => _known.Any(a.Is))) Say($"{window.Program} ({window.Kind}) shows at once from now on");
+            if (went.Count > 0 || asked.Count > 0) _ = Task.Run(() => StartWindows.Learn(_id, went, asked));
+        }
+        catch (Exception e) { Say($"its launcher's windows not remembered: {e.Message}"); }
+    }
+
+    private volatile bool _clicked;
+
+    /// <summary>A click made with the controller (PadMouse).</summary>
+    public void Clicked() => _clicked = true;
+
+    /// <summary>The mouse buttons, and the few keys such a window is answered with. Nothing else of the keyboard is looked at.</summary>
+    private static readonly int[] Buttons = [0x01, 0x02, 0x04], AnswerKeys = [0x0D /* Enter */, 0x20 /* Space */, 0x1B /* Escape */, 0x09 /* Tab */, 0x25, 0x26, 0x27, 0x28 /* arrows */];
+    private static readonly string? TestTouch = Environment.GetEnvironmentVariable("GAMELAUNCHER_TESTTOUCH");
+    private string _lastTouch = "";
+
+    /// <summary>What was pressed since the last look. Moving the mouse is nothing.</summary>
+    private (bool Clicked, bool Typed) Touched()
+    {
+        var clicked = _clicked;
+        _clicked = false;
+        if (TestTouch is not null)
+        {
+            string says;
+            try { says = File.ReadAllText(TestTouch); } catch (IOException) { return (clicked, false); }
+            if (says == _lastTouch) return (clicked, false);
+            _lastTouch = says;
+            return (clicked || says.StartsWith("click", StringComparison.Ordinal), says.StartsWith("key", StringComparison.Ordinal));
+        }
+        var typed = false;
+        // The lowest bit: it was pressed since the last time this was asked.
+        foreach (var button in Buttons) clicked |= (GetAsyncKeyState(button) & 0x8001) != 0;
+        foreach (var key in AnswerKeys) typed |= (GetAsyncKeyState(key) & 0x8001) != 0;
+        return (clicked, typed);
+    }
+
+    /// <summary>When anything at all was last touched on this PC, by the same clock as Environment.TickCount64.</summary>
+    private static long LastInput()
+    {
+        var info = new LastInputInfo { Size = (uint)sizeof(LastInputInfo) };
+        return GetLastInputInfo(ref info) ? Environment.TickCount64 - (uint)(Environment.TickCount - (int)info.Time) : long.MaxValue;
+    }
+
+    private static bool HasMoreRights(int pid)
+    {
+        if (Environment.IsPrivilegedProcess) return false;
+        var program = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (program == 0) return true;
+        try
+        {
+            if (!OpenProcessToken(program, 8 /* TOKEN_QUERY */, out var token)) return true;
+            var ok = GetTokenInformation(token, 20 /* TokenElevation */, out var elevated, 4, out _);
+            CloseHandle(token);
+            return !ok || elevated != 0;
+        }
+        finally { CloseHandle(program); }
     }
 
     /// <summary>A store's window, or a small one of the game's, that opened since and is up without having the front: it
@@ -454,7 +622,7 @@ internal sealed unsafe partial class GameStart
             if (!IsGame(w.Pid) && !Turbo.IsStoreLauncher(PathOf(w.Pid)) && !IsSteam(w.Pid)) continue;
             if (IsQuiet(w.Handle) || IsLaunchingNote(w.Handle, w.Pid)) continue;
             if (!_waiting.TryGetValue(w.Handle, out var since)) _waiting[w.Handle] = now;
-            else if (now - since >= (IsEpicOrEa(w.Pid) ? PatienceWithStore(w.Handle, w.Pid, WaitingPatience) : WaitingPatience)) return w.Handle;
+            else if (now - since >= (IsEpicOrEa(w.Pid) ? PatienceWithStore(w.Handle, w.Pid, WaitingPatience) : WaitingPatience) && !Keep(w.Handle, now)) return w.Handle;
         }
         return 0;
     }
@@ -935,7 +1103,7 @@ internal sealed unsafe partial class GameStart
     {
         var pid = PidOf(Native.InFront());
         if (pid == Environment.ProcessId) Native.GiveFront(game);
-        else if (IsEpicOrEa(pid)) Native.BringToFront(game);
+        else if (IsEpicOrEa(pid) || IsKept(Native.InFront())) Native.BringToFront(game);
     }
 
     private void Say(string what) =>
@@ -1092,6 +1260,24 @@ internal sealed unsafe partial class GameStart
 
     [LibraryImport("kernel32.dll")]
     private static partial uint WaitForSingleObject(nint handle, uint ms);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo { public uint Size, Time; }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetLastInputInfo(ref LastInputInfo info);
+
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int key);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetTokenInformation(nint token, int kind, out int value, int size, out int written);
 
     private const uint Synchronize = 0x100000;
 
