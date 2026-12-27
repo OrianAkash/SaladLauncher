@@ -270,6 +270,11 @@ internal sealed unsafe partial class GameStart
 
     private nint _pointAt;
     private bool _message; // the game closed, and something else took the screen
+    private volatile bool _noMore;
+
+    /// <summary>Another game starts, or console mode closes: whatever this one's store still says isn't pointed at any more.
+    /// Everything else it does goes on.</summary>
+    public void PointNoMore() => _noMore = true;
 
     /// <summary>The window in front the controller may be a mouse in (PadMouse), 0 for none. Never one of a game's that fills
     /// the screen, and never the launcher's own.</summary>
@@ -288,13 +293,13 @@ internal sealed unsafe partial class GameStart
     /// administrator.</summary>
     private nint Clickable(nint window)
     {
-        if (window == 0 || window == _pointAt) return window;
+        if (window == 0) return 0;
         var pid = PidOf(window);
         if (pid == Environment.ProcessId || IsQuiet(window) || HasDisplay()) return 0;
         GetWindowRect(window, out var area);
         var style = GetWindowLongPtrW(window, -16 /* GWL_STYLE */);
         if (FillsScreen(new Open(window, pid, area, 0, true)) && (style & 0xC00000 /* WS_CAPTION */) != 0xC00000 && !IsStore(pid)) return 0;
-        return HasMoreRights(pid) ? 0 : window;
+        return window != _pointAt && HasMoreRights(pid) ? 0 : window;
     }
 
     /// <summary>Whose window it is after the game closed: a store's, the game's own, or a program's that came up meanwhile
@@ -310,7 +315,7 @@ internal sealed unsafe partial class GameStart
     {
         if (!_message) return;
         long now, mine = 0;
-        for (var until = Environment.TickCount64 + AsideAtMost; !_stop && (now = Environment.TickCount64) < until; Thread.Sleep(AsideMs))
+        for (var until = Environment.TickCount64 + AsideAtMost; !_stop && !_noMore && (now = Environment.TickCount64) < until; Thread.Sleep(AsideMs))
         {
             var front = Native.InFront();
             var pid = front == 0 ? 0 : PidOf(front);

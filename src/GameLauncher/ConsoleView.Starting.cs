@@ -54,7 +54,7 @@ public sealed partial class ConsoleView
     private GameStart MakeStart(Game game)
     {
         PointIn(null);
-        if (_latest != _follow) _latest?.Stop(); // over, but a message of it may still be up
+        _latest?.PointNoMore(); // over, but a message of it may still be up
         GameStart? start = null;
         void OnScreen(Action act) => DispatcherQueue.TryEnqueue(() => { if (_start is not null && _start == start) act(); });
         void After(Action act) => DispatcherQueue.TryEnqueue(() => { if (_follow is not null && _follow == start) act(); });

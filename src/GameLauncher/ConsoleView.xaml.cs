@@ -184,6 +184,7 @@ public sealed partial class ConsoleView : UserControl
         CloseMessage(instant: true);
         _start?.Stop();
         _follow?.Stop();
+        _latest?.PointNoMore();
         PointIn(null);
         Sleep(0.16);
         _padInUse = false;
