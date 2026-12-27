@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-28
+
 ### Fixed
 
 - Console mode uses much less graphics memory, above all while a game runs. Before, Task Manager's "Dedicated GPU memory" for the launcher grew with every game you moved past and could pass 900 MB. About half of that was really in use, and the rest was memory already given back that Windows kept counting. Now it stays about the same however long you look around, and most of what the launcher's window needs goes to the game while you play.
@@ -135,7 +137,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.5.1...v1.6.0
