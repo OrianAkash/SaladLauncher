@@ -3,10 +3,11 @@ namespace GameLauncher.Services.Sounds;
 /// <summary>Opens the piece a <see cref="GameTrack"/> names, and measures how loud it is.</summary>
 internal static class SoundOf
 {
-    /// <summary>The decoder for a track the launcher plays itself. Off the UI thread. Throws when the file has changed
+    /// <summary>The decoder for a track. Off the UI thread. Throws when the file has changed
     /// or isn't what it was.</summary>
     public static PcmSource Open(GameTrack track)
     {
+        if (track.Kind is null) return new WindowsSound(track.File);
         var file = Files.Open(track.File);
         try
         {
@@ -35,40 +36,24 @@ internal static class SoundOf
         return new BankVorbis(file, sounds[track.Index]);
     }
 
-    /// <summary>How loud soundtracks are on average, about 17 dB under full scale: the level console mode's music
-    /// volume is made for.</summary>
-    private const double Usual = 0.141;
-
-    /// <summary>Under this (34 dB under full scale) it is the sound of a room behind a menu, whatever it is called.</summary>
-    private const double Room = 0.02;
-
-    /// <summary>What to multiply a piece with to make it as loud as a soundtrack usually is. Menu music is often mixed
-    /// much quieter than an album. From its first three minutes (well under a second of work), without the silence in it.</summary>
-    public static float GainFor(PcmSource source)
+    /// <summary>How loud a piece is as a whole, in LUFS, from its first three minutes (well under a second of work).</summary>
+    public static double Loud(PcmSource source)
     {
+        var ear = new Loudness(source.Rate);
+        var tenths = new List<double>();
         var buffer = new float[source.Rate / 10 * source.Channels];
-        double sum = 0, peak = 0;
-        long counted = 0;
-        for (var i = 0; i < 1800; i++)
+        var stereo = new float[source.Rate / 10 * 2];
+        while (tenths.Count < 1800)
         {
             int have = 0, read;
             while (have < buffer.Length && (read = source.Read(buffer.AsSpan(have))) > 0) have += read;
-            if (have == 0) break;
-            double part = 0;
-            foreach (var x in buffer.AsSpan(0, have))
-            {
-                part += x * x;
-                peak = Math.Max(peak, Math.Abs(x));
-            }
-            if (part / have < 1e-6) continue; // under 60 dB: silence
-            sum += part;
-            counted += have;
+            if (have < buffer.Length) break;
+            for (var i = 0; i < stereo.Length / 2; i++)
+                (stereo[i * 2], stereo[i * 2 + 1]) = (buffer[i * source.Channels], buffer[i * source.Channels + (source.Channels > 1 ? 1 : 0)]);
+            tenths.Add(ear.Energy(stereo));
         }
-        if (counted == 0) throw new InvalidDataException("nothing to hear in it");
-        var level = Math.Sqrt(sum / counted);
-        if (level < Room) throw new InvalidDataException("too quiet to be music");
-        var gain = Math.Clamp(Usual / level, 0.25, 4);
-        return (float)Math.Min(gain, Math.Max(0.25, 0.98 / peak)); // never louder than what fits
+        var loud = Loudness.Whole(tenths);
+        return double.IsFinite(loud) ? loud : throw new InvalidDataException("nothing to hear in it");
     }
 
     /// <summary>A file in a bundle that closes the bundle with it.</summary>

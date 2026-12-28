@@ -4,7 +4,6 @@ using GameLauncher.Services.Sounds;
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
-using Windows.Storage;
 
 namespace GameLauncher.Services;
 
@@ -13,20 +12,17 @@ namespace GameLauncher.Services;
 /// this PC (Services/GameMusic.cs finds it), and the launcher's own theme (Services/AmbientTheme.cs) for every
 /// other game. A new piece fades in as the last one fades out; the theme isn't started again between games that
 /// both use it, it just carries on.
-/// Each piece is a Windows media player of its own (Windows decodes MP3, FLAC, AAC and the rest), kept out of
-/// Windows' media controls so nothing shows up in the volume flyout. The theme is handed over as it is made, and a
-/// piece from inside a game's own files as it is decoded (Services/Sounds), a twentieth of a second at a time. Fades
-/// run on a timer off the UI thread; a player that has faded out is closed, so nothing is left running once console mode
-/// is quiet. Call from the UI thread.
+/// Every game's piece is as loud as the theme, by itself: Services/Sounds/Leveler.cs turns it up and down as it plays.
+/// Each piece is a Windows media player of its own, kept out of Windows' media controls so nothing shows up in the
+/// volume flyout. The theme is handed over as it is made, and a game's piece as it is decoded (Services/Sounds), a
+/// twentieth of a second at a time. Fades run on a timer off the UI thread; a player that has faded out is closed, so
+/// nothing is left running once console mode is quiet. Call from the UI thread.
 /// </summary>
 internal static class ConsoleMusic
 {
     /// <summary>What <see cref="Now"/> says for the launcher's own theme (anything else is a game's piece).</summary>
     public const string Theme = "";
 
-    /// <summary>Loudness of a game's music: soundtracks are mastered loud, this sits them near the theme and
-    /// under console mode's own sounds.</summary>
-    private const double TrackLevel = 0.32, ThemeLevel = 1;
     private const double FadeIn = 1.6, FadeOut = 0.5;
 
     /// <summary>For tests: everything plays as usual at no volume.</summary>
@@ -37,7 +33,7 @@ internal static class ConsoleMusic
         public GameTrack? Track { get; } = track; // null for the theme
         public string Key { get; } = track?.Key ?? Theme;
         public string Name => Track?.Name ?? "theme";
-        public EndlessSound? Sound;  // what the launcher decodes itself, closed with the piece
+        public Leveler? Sound;       // what a game's piece is decoded with, closed with the piece
         public MediaPlayer Player { get; } = player;
         public double Level;        // 0 to 1 along the fade; the volume is its square, which sounds even
         public double Goal;          // where the fade is heading
@@ -108,7 +104,6 @@ internal static class ConsoleMusic
             player = new MediaPlayer
             {
                 AutoPlay = false,
-                IsLoopingEnabled = track is { Kind: null }, // the theme and what is decoded here never end
                 Volume = 0,
                 AudioCategory = MediaPlayerAudioCategory.GameMedia,
             };
@@ -150,7 +145,7 @@ internal static class ConsoleMusic
                 Pieces.Remove(piece);
             }
             Close(piece);
-            if (wanted && track is not null) Play(null); // a file Windows can't play: the theme instead
+            if (wanted && track is not null) Play(null); // the theme instead
         };
         _ = SetSourceAsync(piece);
     }
@@ -165,22 +160,15 @@ internal static class ConsoleMusic
                 piece.Player.Source = MediaSource.CreateFromMediaStreamSource(Stream(AmbientTheme.Rate, theme.Fill));
                 return;
             }
-            if (track.Kind is not null)
+            var sound = await Task.Run(() => new Leveler(SoundOf.Open(track), track.Loud));
+            bool late;
+            lock (Gate)
             {
-                var sound = await Task.Run(() => new EndlessSound(SoundOf.Open(track), track.Gain > 0 ? track.Gain : 1));
-                bool late;
-                lock (Gate)
-                {
-                    late = !Pieces.Contains(piece);
-                    if (!late) piece.Sound = sound;
-                }
-                if (late) sound.Dispose();
-                else piece.Player.Source = MediaSource.CreateFromMediaStreamSource(Stream(sound.Rate, sound.Fill));
-                return;
+                late = !Pieces.Contains(piece);
+                if (!late) piece.Sound = sound;
             }
-            var file = await StorageFile.GetFileFromPathAsync(track.File);
-            lock (Gate) if (!Pieces.Contains(piece)) return;
-            piece.Player.Source = MediaSource.CreateFromStorageFile(file);
+            if (late) sound.Dispose();
+            else piece.Player.Source = MediaSource.CreateFromMediaStreamSource(Stream(sound.Rate, sound.Fill));
         }
         catch (Exception e) when (e is not OutOfMemoryException) // files change, and a decoder can trip over them in many ways
         {
@@ -253,7 +241,7 @@ internal static class ConsoleMusic
                     p.Level = p.Level < p.Goal ? Math.Min(p.Goal, p.Level + p.Speed * dt) : Math.Max(p.Goal, p.Level - p.Speed * dt);
                     moving = true;
                 }
-                var volume = Muted ? 0 : p.Level * p.Level * (p.Key == Theme ? ThemeLevel : TrackLevel);
+                var volume = Muted ? 0 : p.Level * p.Level;
                 try { if (p.Player.Volume != volume) p.Player.Volume = volume; } catch (COMException) { }
                 if (p.Leaving && p.Level <= 0) (done ??= []).Add(p);
             }

@@ -9,6 +9,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 - **Start in Console Mode** in the gear menu, and in the settings of console mode's quick menu. With it on, the launcher opens straight into console mode, also when you open it from the tray. Off until you turn it on.
 - Many more games play their own music in console mode. Until now a game needed a soundtrack folder with music files in it. Now the launcher also finds the theme or title music inside the game's own files: FMOD sound banks, Unity games, Telltale's games, the home screen sound a PlayStation game brings, and Minecraft's menu music. It finds a soundtrack next to the game's folder as well. There is nothing to set up, and nothing is copied, changed or downloaded: the piece is read from the game while it plays. When a game's files don't say clearly which piece is its theme, it keeps Salad Launcher's own.
 
+### Changed
+
+- Every game's music in console mode is as loud as Salad Launcher's own theme, from its first seconds on. Before, soundtracks played at one fixed volume, so one with a quiet beginning was hard to hear. The launcher now listens a few seconds ahead and turns each piece up or down as it plays, so there is no volume to set per game.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

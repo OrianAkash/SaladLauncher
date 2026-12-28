@@ -23,41 +23,41 @@ internal abstract class PcmSource : IDisposable
 }
 
 /// <summary>
-/// A <see cref="PcmSource"/> as an endless stream of 16 bit stereo, for ConsoleMusic: it goes round at the loop the
-/// game's makers marked, else from the end to the start.
+/// A <see cref="PcmSource"/> as an endless stream of stereo: it goes round at the loop the game's makers marked, else
+/// from the end to the start.
 /// </summary>
-internal sealed class EndlessSound(PcmSource source, float gain) : IDisposable
+internal sealed class EndlessSound(PcmSource source) : IDisposable
 {
-    private readonly Lock _gate = new();
     private readonly float[] _buffer = new float[4096 / source.Channels * source.Channels];
     private int _have, _used;
     private long _frame;
-    private bool _over, _closed;
+    private bool _over;
 
     public int Rate => source.Rate;
 
-    /// <summary>Fills <paramref name="to"/> (left, right, left...). Silence once it is closed or broken.</summary>
-    public void Fill(Span<short> to)
+    /// <summary>Fills <paramref name="to"/> (left, right, left...). Silence once it is broken.</summary>
+    public void Fill(Span<float> to)
     {
-        lock (_gate)
+        var at = 0;
+        var channels = source.Channels;
+        while (at + 1 < to.Length)
         {
-            var at = 0;
-            while (at + 1 < to.Length)
+            if (_used >= _have && !More()) break;
+            var left = _buffer[_used];
+            var right = channels > 1 ? _buffer[_used + 1] : left;
+            if (channels > 2) // the middle, and what comes from behind, to both sides
             {
-                if (_used >= _have && !More()) break;
-                var left = _buffer[_used];
-                var right = source.Channels > 1 ? _buffer[_used + 1] : left;
-                _used += source.Channels;
-                to[at++] = Short(left);
-                to[at++] = Short(right);
+                var middle = _buffer[_used + 2] * 0.7f;
+                left += middle + (channels > 4 ? _buffer[_used + 4] * 0.7f : 0);
+                right += middle + (channels > 5 ? _buffer[_used + 5] * 0.7f : 0);
             }
-            to[at..].Clear();
+            _used += channels;
+            to[at++] = left;
+            to[at++] = right;
         }
+        to[at..].Clear();
     }
 
-    private short Short(float x) => (short)Math.Clamp(x * gain * 32767f, short.MinValue, short.MaxValue);
-
-    /// <summary>Call inside the gate.</summary>
     private bool More()
     {
         if (_over) return false;
@@ -97,14 +97,5 @@ internal sealed class EndlessSound(PcmSource source, float gain) : IDisposable
         return false;
     }
 
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            if (_closed) return;
-            _closed = _over = true;
-            _have = _used = 0;
-            source.Dispose();
-        }
-    }
+    public void Dispose() => source.Dispose();
 }

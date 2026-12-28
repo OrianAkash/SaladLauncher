@@ -26,7 +26,7 @@ internal static class GameMusic
     private static readonly TimeSpan LookAgainAfter = TimeSpan.FromDays(7);
 
     /// <summary>Goes up when this learns to find more, so what was looked for before is looked for again.</summary>
-    private const int Rules = 2;
+    private const int Rules = 3;
 
     private static readonly Lock Gate = new();
     private static Dictionary<string, MusicRecord>? _records;
@@ -84,17 +84,20 @@ internal static class GameMusic
         if (Heard(GameFiles.Tile(files)) is { } tile) return tile;
         if ((SteamSoundtrack(folder, name) ?? FolderSoundtrack(folder, name)) is { } file
             && Heard(new GameTrack { File = file, Kind = OggSound.Is(file) ? GameTrack.Ogg : null }.Stamped()) is { } soundtrack) return soundtrack;
-        return GameFiles.Themes(files, Words(name)).Select(Heard).FirstOrDefault(t => t is not null);
+        return GameFiles.Themes(files, Words(name)).Select(Heard).FirstOrDefault(t => t is { Loud: > Room });
     }
 
-    /// <summary>Tries out a piece the launcher plays itself and notes how loud it is, or null when it can't be played.</summary>
+    /// <summary>What a game's files call menu music and is quieter than this (in LUFS) is the sound of the room behind it.</summary>
+    private const double Room = -35;
+
+    /// <summary>Tries out a piece and notes how loud it is, or null when it can't be played.</summary>
     private static GameTrack? Heard(GameTrack? track)
     {
-        if (track?.Kind is null) return track; // Windows plays it
+        if (track is null) return null;
         try
         {
             using var sound = SoundOf.Open(track);
-            track.Gain = SoundOf.GainFor(sound);
+            track.Loud = SoundOf.Loud(sound);
             return track;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
