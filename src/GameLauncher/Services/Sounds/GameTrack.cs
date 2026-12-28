@@ -1,15 +1,15 @@
 namespace GameLauncher.Services.Sounds;
 
 /// <summary>
-/// A game's own piece of music for console mode: a music file Windows plays by itself, or a sound inside one of
-/// the game's files, which the launcher reads in place while it plays (nothing is copied out). Kept in music.json.
+/// A game's own piece of music for console mode: a music file, or a sound inside one of the game's files, read in
+/// place while it plays (nothing is copied out). Kept in music.json.
 /// </summary>
 public sealed class GameTrack
 {
     /// <summary>The file on disk.</summary>
     public string File { get; set; } = "";
 
-    /// <summary>How to read it: null for a file Windows plays, else one of the names below.</summary>
+    /// <summary>How to read it: null for a file Windows can decode, else one of the names below.</summary>
     public string? Kind { get; set; }
 
     /// <summary>For a Unity bundle: the name of the file inside it that holds the sound.</summary>
@@ -24,8 +24,8 @@ public sealed class GameTrack
     /// <summary>What the game's makers called it, for the log.</summary>
     public string? Title { get; set; }
 
-    /// <summary>Brings pieces that are mixed quieter or louder to the same loudness. 0 for not measured.</summary>
-    public float Gain { get; set; }
+    /// <summary>How loud it is as a whole, in LUFS: where <see cref="Leveler"/> starts from. Measured, never set by hand.</summary>
+    public double Loud { get; set; }
 
     /// <summary>The file's size and date when it was found: a game that was updated is looked through again.</summary>
     public long Size { get; set; }
@@ -54,6 +54,6 @@ public sealed class GameTrack
     public bool StillThere()
     {
         var info = new FileInfo(File);
-        return info.Exists && (Kind is null || (info.Length == Size && info.LastWriteTimeUtc == Changed));
+        return info.Exists && info.Length == Size && info.LastWriteTimeUtc == Changed;
     }
 }
