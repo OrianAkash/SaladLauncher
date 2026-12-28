@@ -642,9 +642,12 @@ public sealed partial class ConsoleView
         if (!MayPlayMusic) return;
         var ticket = ++_musicTicket;
         var game = _pageGame ?? (_library ? null : FocusedShelfGame);
-        var track = game is null ? null : await GameMusic.TrackAsync(game);
+        var looking = game is null ? Task.FromResult<Services.Sounds.GameTrack?>(null) : GameMusic.TrackAsync(game);
+        if (await Task.WhenAny(looking, Task.Delay(600)) != looking && ticket == _musicTicket && MayPlayMusic)
+            ConsoleMusic.Play(null); // the first look through a large game takes seconds: not to the last game's music
+        var track = await looking;
         if (ticket != _musicTicket || !MayPlayMusic) return;
-        ConsoleMusic.Play(track ?? ConsoleMusic.Theme);
+        ConsoleMusic.Play(track);
     }
 
     private void StopMusic(double seconds)
