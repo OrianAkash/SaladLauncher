@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- **Start in Console Mode** in the gear menu, and in the settings of console mode's quick menu. With it on, the launcher opens straight into console mode, also when you open it from the tray. Off until you turn it on.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

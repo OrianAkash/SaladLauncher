@@ -534,6 +534,7 @@
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="SettingsMenu_Opening">
                             <ToggleMenuFlyoutItem x:Name="MinimizeToggle" Text="Minimize after launching a game" IsChecked="True" />
+                            <ToggleMenuFlyoutItem x:Name="StartInConsoleToggle" Text="Start in Console Mode" Click="StartInConsole_Click" />
                             <!-- Like "Show hidden files": hidden games join the grid, veiled and marked HIDDEN. -->
                             <ToggleMenuFlyoutItem x:Name="ShowHiddenToggle" Text="Show hidden games" Click="ShowHidden_Click" />
                             <MenuFlyoutItem Text="Turbo settings" Click="TurboSettings_Click" />

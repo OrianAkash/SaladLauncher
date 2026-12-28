@@ -74,10 +74,13 @@ public sealed partial class MainWindow
                       (QuickLaunch.Settings.On ? $"Press {QuickLaunch.Settings.Shortcut} to play a game from anywhere\n" : "") + "Right click its icon to quit");
     }
 
-    /// <summary>The window, from wherever it is: the tray, minimized, or behind something.</summary>
+    /// <summary>The window, from wherever it is: the tray, minimized, or behind something. Out of the tray counts as a
+    /// start: closing the window left the launcher there, and to the user it was closed.</summary>
     private void ComeUp(bool console = false)
     {
+        console |= !AppWindow.IsVisible && PcControls.Settings.StartInConsole;
         _quick?.Close(giveBack: false);
+        if (console && !AppWindow.IsVisible && Root.IsLoaded) EnterConsole(); // before it shows, or the desktop page flashes by first
         if (!AppWindow.IsVisible) AppWindow.Show(true);
         if (IsMinimized && AppWindow.Presenter is OverlappedPresenter p) p.Restore(true);
         Activate();

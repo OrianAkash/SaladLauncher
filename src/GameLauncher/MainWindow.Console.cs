@@ -9,9 +9,10 @@ namespace GameLauncher;
 /// <summary>
 /// Console mode (ConsoleView) from the window's side: going in and out, the controller, and Turbo.
 /// - In: the console button in the top bar, F11, the controller's Menu button while the launcher is in front, or
-///   starting with --console (how "Start with Windows" starts it). The window goes full screen, the desktop
-///   page is collapsed (so it costs nothing while hidden), and the glass backdrop is turned off under the opaque
-///   console screen.
+///   starting with --console (how "Start with Windows" starts it). With "Start in Console Mode" on, every start is
+///   one, and so is opening the window out of the tray (ComeUp). A start that waits in the tray still only waits.
+///   The window goes full screen, the desktop page is collapsed (so it costs nothing while hidden), and the glass
+///   backdrop is turned off under the opaque console screen.
 /// - Turbo is on for every game started in console mode (unless Game settings says Always off for it), without
 ///   pausing Windows services: that needs Windows' permission prompt, which a controller can't answer (Orian's
 ///   call). Leaving puts the Turbo switch back to the user's own setting.
@@ -51,8 +52,11 @@ public sealed partial class MainWindow : IConsoleHost
             if (active) LookSoon(1500); // back from the desktop, maybe from installing something
         };
         AtStart(DoNotDisturb.Recover);
-        if (Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument))
+        if (!App.StartsInTray && (PcControls.Settings.StartInConsole || Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument)))
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen); // before it shows, or a small window flashes by first
             Root.Loaded += (_, _) => EnterConsole();
+        }
     }
 
     /// <summary>The window came to the front (true), or another one did.</summary>

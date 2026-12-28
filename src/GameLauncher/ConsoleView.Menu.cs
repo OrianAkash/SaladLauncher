@@ -162,6 +162,11 @@ public sealed partial class ConsoleView
                 On = () => PcControls.Settings.Vibration,
                 Act = () => Keep(s => s.Vibration = !s.Vibration),
             },
+            new MenuRow("\uE740", "Start in Console Mode")
+            {
+                On = () => PcControls.Settings.StartInConsole,
+                Act = () => Keep(s => s.StartInConsole = !s.StartInConsole),
+            },
             new MenuRow("\uE7F4", "Start with Windows")
             {
                 On = () => _startsWithWindows,

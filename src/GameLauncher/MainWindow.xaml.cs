@@ -282,10 +282,17 @@ public sealed partial class MainWindow : Window
 
     private void SettingsMenu_Opening(object sender, object e)
     {
+        StartInConsoleToggle.IsChecked = PcControls.Settings.StartInConsole; // console mode's own settings have it too
         ShowHiddenToggle.IsChecked = _showHidden;
         // Nothing hidden: nothing to show, so the option rests (but can always be turned back off).
         ShowHiddenToggle.IsEnabled = _showHidden || _games.Any(g => g.Hidden);
         RefreshUpdateMenuItem();
+    }
+
+    private void StartInConsole_Click(object sender, RoutedEventArgs e)
+    {
+        PcControls.Settings.StartInConsole = StartInConsoleToggle.IsChecked;
+        PcControls.SaveSettings();
     }
 
     private void ShowHidden_Click(object sender, RoutedEventArgs e)

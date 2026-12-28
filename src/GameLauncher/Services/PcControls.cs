@@ -196,6 +196,9 @@ internal static unsafe partial class PcControls
 
 public sealed class ConsoleSettings
 {
+    /// <summary>"Start in Console Mode": opening the launcher, also out of the tray, goes straight there.</summary>
+    public bool StartInConsole { get; set; }
+
     /// <summary>Console mode's sounds.</summary>
     public bool Sounds { get; set; } = true;
 
