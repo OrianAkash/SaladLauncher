@@ -49,7 +49,7 @@ Press **Ctrl + Alt + G** anywhere, type a few letters of a game (initials work t
 
 ### Console mode
 
-Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Xbox and PlayStation controllers both work. Turbo is on for every game you start there, and **Start with Windows** in its settings boots straight into it. Like a console's home screen, the game you're on fills the screen with its pictures, one after another, and plays its own music when it came with a soundtrack on your PC; every other game gets Salad Launcher's own calm theme. **Music** in its settings turns it off. Games come up out of its loading screen and quit straight back to it, and Windows notifications stay quiet until you leave.
+Full screen, for playing from the couch with a controller. Open it with the console button in the top bar, **F11**, or **Menu** on the controller. Xbox and PlayStation controllers both work. Turbo is on for every game you start there, and **Start with Windows** in its settings boots straight into it. Like a console's home screen, the game you're on fills the screen with its pictures, one after another, and plays its own music when there is some on your PC, from its soundtrack or straight from the game's own files; every other game gets Salad Launcher's own calm theme. **Music** in its settings turns it off. Games come up out of its loading screen and quit straight back to it, and Windows notifications stay quiet until you leave.
 
 Press the Xbox or PS button in a game to come home while it stays open, and again to go back in. **X** on a game opens its page: hours played, achievements, favorite, Turbo and FPS counter for that game, its pictures, and hide. The **Menu** button opens the quick menu: the music another app is playing, volume, where the sound goes, HDR, all your achievements, settings and power.
 
@@ -124,4 +124,4 @@ Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## License
 
-[MIT](LICENSE). Salad Launcher is built on the Windows App SDK and .NET (both MIT, by Microsoft) and [Velopack](https://github.com/velopack/velopack) (MIT) for installing and updating.
+[MIT](LICENSE). Salad Launcher is built on the Windows App SDK and .NET (both MIT, by Microsoft) and [Velopack](https://github.com/velopack/velopack) (MIT) for installing and updating. What else is in it, and whose work it is, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

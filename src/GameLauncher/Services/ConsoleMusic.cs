@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using GameLauncher.Services.Sounds;
 using Windows.Media.Core;
 using Windows.Media.MediaProperties;
 using Windows.Media.Playback;
@@ -13,13 +14,14 @@ namespace GameLauncher.Services;
 /// other game. A new piece fades in as the last one fades out; the theme isn't started again between games that
 /// both use it, it just carries on.
 /// Each piece is a Windows media player of its own (Windows decodes MP3, FLAC, AAC and the rest), kept out of
-/// Windows' media controls so nothing shows up in the volume flyout. The theme is handed over as it is made, a
-/// twentieth of a second at a time. Fades run on a timer off the UI thread; a player that has faded out is
-/// closed, so nothing is left running once console mode is quiet. Call from the UI thread.
+/// Windows' media controls so nothing shows up in the volume flyout. The theme is handed over as it is made, and a
+/// piece from inside a game's own files as it is decoded (Services/Sounds), a twentieth of a second at a time. Fades
+/// run on a timer off the UI thread; a player that has faded out is closed, so nothing is left running once console mode
+/// is quiet. Call from the UI thread.
 /// </summary>
 internal static class ConsoleMusic
 {
-    /// <summary>What <see cref="Play"/> takes for the launcher's own theme (anything else is a music file).</summary>
+    /// <summary>What <see cref="Now"/> says for the launcher's own theme (anything else is a game's piece).</summary>
     public const string Theme = "";
 
     /// <summary>Loudness of a game's music: soundtracks are mastered loud, this sits them near the theme and
@@ -30,9 +32,12 @@ internal static class ConsoleMusic
     /// <summary>For tests: everything plays as usual at no volume.</summary>
     private static readonly bool Muted = Environment.GetEnvironmentVariable("GAMELAUNCHER_MUSIC_MUTED") == "1";
 
-    private sealed class Piece(string key, MediaPlayer player)
+    private sealed class Piece(GameTrack? track, MediaPlayer player)
     {
-        public string Key { get; } = key;
+        public GameTrack? Track { get; } = track; // null for the theme
+        public string Key { get; } = track?.Key ?? Theme;
+        public string Name => Track?.Name ?? "theme";
+        public EndlessSound? Sound;  // what the launcher decodes itself, closed with the piece
         public MediaPlayer Player { get; } = player;
         public double Level;        // 0 to 1 along the fade; the volume is its square, which sounds even
         public double Goal;          // where the fade is heading
@@ -48,15 +53,16 @@ internal static class ConsoleMusic
     private static long _lastTick;
     private static AmbientTheme? _theme;
 
-    /// <summary>What is playing (or about to): <see cref="Theme"/>, a file, or null for nothing.</summary>
+    /// <summary>What is playing (or about to): <see cref="Theme"/>, a game's piece, or null for nothing.</summary>
     public static string? Now
     {
         get { lock (Gate) return Pieces.LastOrDefault(p => !p.Leaving)?.Key; }
     }
 
-    /// <summary>Fades to <paramref name="key"/>: <see cref="Theme"/> or a music file. Nothing changes if it is already playing.</summary>
-    public static void Play(string key)
+    /// <summary>Fades to a game's piece, or to the launcher's theme for null. Nothing changes if it is already playing.</summary>
+    public static void Play(GameTrack? track)
     {
+        var key = track?.Key ?? Theme;
         Piece? piece;
         lock (Gate)
         {
@@ -73,7 +79,7 @@ internal static class ConsoleMusic
             }
             StartTimer();
         }
-        Open(key);
+        Open(track);
     }
 
     /// <summary>Fades everything out (and closes it) over <paramref name="seconds"/>.</summary>
@@ -94,7 +100,7 @@ internal static class ConsoleMusic
         piece.Leaving = leaving;
     }
 
-    private static void Open(string key)
+    private static void Open(GameTrack? track)
     {
         MediaPlayer player;
         try
@@ -102,7 +108,7 @@ internal static class ConsoleMusic
             player = new MediaPlayer
             {
                 AutoPlay = false,
-                IsLoopingEnabled = key != Theme, // the theme never ends
+                IsLoopingEnabled = track is { Kind: null }, // the theme and what is decoded here never end
                 Volume = 0,
                 AudioCategory = MediaPlayerAudioCategory.GameMedia,
             };
@@ -113,7 +119,7 @@ internal static class ConsoleMusic
             App.Note($"console: no music player ({e.Message})");
             return;
         }
-        var piece = new Piece(key, player);
+        var piece = new Piece(track, player);
         lock (Gate)
         {
             FadeTo(piece, 1, FadeIn, leaving: false);
@@ -130,13 +136,13 @@ internal static class ConsoleMusic
             if (play)
             {
                 try { player.Play(); } catch (COMException) { }
-                App.Note($"console: music {(key == Theme ? "theme" : Path.GetFileName(key))} in {Environment.TickCount64 - piece.Asked} ms");
+                App.Note($"console: music {piece.Name} in {Environment.TickCount64 - piece.Asked} ms");
             }
             lock (Gate) StartTimer();
         };
         player.MediaFailed += (_, e) =>
         {
-            App.Note($"console: music {Path.GetFileName(key)} could not play ({e.Error})");
+            App.Note($"console: music {piece.Name} could not play ({e.Error})");
             bool wanted;
             lock (Gate)
             {
@@ -144,7 +150,7 @@ internal static class ConsoleMusic
                 Pieces.Remove(piece);
             }
             Close(piece);
-            if (wanted && key != Theme) Play(Theme); // a file Windows can't play: the theme instead
+            if (wanted && track is not null) Play(null); // a file Windows can't play: the theme instead
         };
         _ = SetSourceAsync(piece);
     }
@@ -153,18 +159,32 @@ internal static class ConsoleMusic
     {
         try
         {
-            if (piece.Key == Theme)
+            if (piece.Track is not { } track)
             {
-                piece.Player.Source = MediaSource.CreateFromMediaStreamSource(ThemeStream());
+                var theme = _theme ??= new AmbientTheme();
+                piece.Player.Source = MediaSource.CreateFromMediaStreamSource(Stream(AmbientTheme.Rate, theme.Fill));
                 return;
             }
-            var file = await StorageFile.GetFileFromPathAsync(piece.Key);
-            lock (Gate) if (piece.Leaving && !Pieces.Contains(piece)) return;
+            if (track.Kind is not null)
+            {
+                var sound = await Task.Run(() => new EndlessSound(SoundOf.Open(track), track.Gain > 0 ? track.Gain : 1));
+                bool late;
+                lock (Gate)
+                {
+                    late = !Pieces.Contains(piece);
+                    if (!late) piece.Sound = sound;
+                }
+                if (late) sound.Dispose();
+                else piece.Player.Source = MediaSource.CreateFromMediaStreamSource(Stream(sound.Rate, sound.Fill));
+                return;
+            }
+            var file = await StorageFile.GetFileFromPathAsync(track.File);
+            lock (Gate) if (!Pieces.Contains(piece)) return;
             piece.Player.Source = MediaSource.CreateFromStorageFile(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException or ArgumentException)
+        catch (Exception e) when (e is not OutOfMemoryException) // files change, and a decoder can trip over them in many ways
         {
-            App.Note($"console: music {Path.GetFileName(piece.Key)} could not open ({e.Message})");
+            App.Note($"console: music {piece.Name} could not open ({e.GetType().Name}: {e.Message})");
             bool wanted;
             lock (Gate)
             {
@@ -172,17 +192,18 @@ internal static class ConsoleMusic
                 Pieces.Remove(piece);
             }
             Close(piece);
-            if (wanted) Play(Theme);
+            if (wanted && piece.Track is not null) Play(null);
         }
     }
 
-    /// <summary>The theme as an endless stream of 16 bit stereo, made a twentieth of a second at a time as
-    /// Windows asks for it. One theme for the life of the launcher, so it picks up where it left off.</summary>
-    private static MediaStreamSource ThemeStream()
+    private delegate void Filler(Span<short> to);
+
+    /// <summary>An endless stream of 16 bit stereo, made a twentieth of a second at a time as Windows asks for it. The
+    /// theme is one for the life of the launcher, so it picks up where it left off.</summary>
+    private static MediaStreamSource Stream(int rate, Filler fill)
     {
-        var theme = _theme ??= new AmbientTheme();
-        const int frames = AmbientTheme.Rate / 20;
-        var encoding = AudioEncodingProperties.CreatePcm(AmbientTheme.Rate, 2, 16);
+        var frames = rate / 20;
+        var encoding = AudioEncodingProperties.CreatePcm((uint)rate, 2, 16);
         var source = new MediaStreamSource(new AudioStreamDescriptor(encoding))
         {
             CanSeek = false,
@@ -193,9 +214,9 @@ internal static class ConsoleMusic
         source.SampleRequested += (_, e) =>
         {
             var bytes = new byte[frames * 4];
-            theme.Fill(MemoryMarshal.Cast<byte, short>(bytes.AsSpan()));
-            var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks(sent * TimeSpan.TicksPerSecond / AmbientTheme.Rate));
-            sample.Duration = TimeSpan.FromTicks(frames * TimeSpan.TicksPerSecond / AmbientTheme.Rate);
+            fill(MemoryMarshal.Cast<byte, short>(bytes.AsSpan()));
+            var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), TimeSpan.FromTicks(sent * TimeSpan.TicksPerSecond / rate));
+            sample.Duration = TimeSpan.FromTicks(frames * TimeSpan.TicksPerSecond / rate);
             sent += frames;
             e.Request.Sample = sample;
         };
@@ -251,11 +272,12 @@ internal static class ConsoleMusic
         try
         {
             if (piece.Ready)
-                App.Note($"console: music {(piece.Key == Theme ? "theme" : Path.GetFileName(piece.Key))} off after {piece.Player.PlaybackSession.Position.TotalSeconds:F1} s");
+                App.Note($"console: music {piece.Name} off after {piece.Player.PlaybackSession.Position.TotalSeconds:F1} s");
             piece.Player.Pause();
             piece.Player.Source = null;
             piece.Player.Dispose();
         }
         catch (Exception e) when (e is COMException or ObjectDisposedException) { }
+        piece.Sound?.Dispose();
     }
 }

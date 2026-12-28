@@ -4,6 +4,10 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Many more games play their own music in console mode. Until now a game needed a soundtrack folder with music files in it. Now the launcher also finds the theme or title music inside the game's own files: FMOD sound banks, Unity games, Telltale's games, the home screen sound a PlayStation game brings, and Minecraft's menu music. It finds a soundtrack next to the game's folder as well. There is nothing to set up, and nothing is copied, changed or downloaded: the piece is read from the game while it plays. When a game's files don't say clearly which piece is its theme, it keeps Salad Launcher's own.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

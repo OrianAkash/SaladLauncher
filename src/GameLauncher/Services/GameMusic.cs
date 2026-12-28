@@ -1,25 +1,33 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameLauncher.Models;
+using GameLauncher.Services.Sounds;
 
 namespace GameLauncher.Services;
 
 /// <summary>
 /// A game's own music on this PC, for console mode. No store hands out a game's theme, so this only finds music
-/// that is already here:
-/// - A soundtrack that came with the game, in a folder of its own inside the game's folder ("Soundtrack", "OST",
-///   "Music" or "BGM" in the name, a few levels down at most), like the ones in deluxe editions.
+/// that is already here, in this order:
+/// - The sound a PlayStation game brings for its place on the console's home screen.
 /// - A Steam soundtrack, which Steam puts in steamapps\music next to the game's library, named after the game
 ///   ("Hades Original Soundtrack" for Hades, but not "Hades II Soundtrack").
-/// From those it picks one piece: a main theme, title or menu piece if one is named that, else the piece named
-/// after the album, else the first that is long enough and not noise. Nothing is downloaded and nothing is
-/// sent anywhere. Each game's folder is looked through once (only folder names, a few thousand at most) and the
-/// answer is kept in music.json for a week, or until the game moves or the file goes.
+/// - A soundtrack that came with the game, in a folder of its own inside the game's folder ("Soundtrack", "OST",
+///   "Music" or "BGM" in the name, a few levels down at most), like the ones in deluxe editions, or next to it when
+///   the game's program is only one part of the game's whole folder.
+/// - The theme or title music inside the game's own sound files (Services/Sounds/GameFiles.cs), read where it is.
+/// From a soundtrack it picks one piece: a main theme, title or menu piece if one is named that, else the piece named
+/// after the album, else the first that is long enough and not noise. Nothing is downloaded or copied, and nothing is
+/// sent anywhere. Each game's folder is looked through once (names only, a few thousand at most) and the answer is
+/// kept in music.json for a week, or until the game moves, is updated or the file goes.
 /// </summary>
 internal static class GameMusic
 {
     private static readonly string RecordsFile = Path.Combine(App.DataDir, "music.json");
     private static readonly TimeSpan LookAgainAfter = TimeSpan.FromDays(7);
+
+    /// <summary>Goes up when this learns to find more, so what was looked for before is looked for again.</summary>
+    private const int Rules = 2;
+
     private static readonly Lock Gate = new();
     private static Dictionary<string, MusicRecord>? _records;
 
@@ -33,8 +41,8 @@ internal static class GameMusic
         "Support", "Prerequisites", ".git", "__MACOSX", "dev_flash", "dev_hdd1", "shaders", "logs", "crashes",
     };
 
-    /// <summary>The music file to play for <paramref name="game"/>, or null when it has none here. Off the UI thread.</summary>
-    public static Task<string?> TrackAsync(Game game)
+    /// <summary>The music to play for <paramref name="game"/>, or null when it has none here. Off the UI thread.</summary>
+    public static Task<GameTrack?> TrackAsync(Game game)
     {
         var (id, name) = (game.Id, game.Name);
         return Task.Run(() =>
@@ -48,28 +56,82 @@ internal static class GameMusic
         });
     }
 
-    private static string? Find(Game game, string id, string name)
+    private static GameTrack? Find(Game game, string id, string name)
     {
-        var folder = Turbo.GameFolder(game);
+        var minecraft = IsMinecraft(name);
+        var folder = minecraft ? "" : FolderOf(game, name);
         if (folder is null) return null;
         lock (Gate)
         {
-            if (Records().TryGetValue(id, out var known) && string.Equals(known.Folder, folder, StringComparison.OrdinalIgnoreCase)
-                && known.On > DateTime.UtcNow - LookAgainAfter && (known.Track is null || File.Exists(known.Track)))
-                return known.Track;
+            if (Records().TryGetValue(id, out var known) && known.Rules == Rules && string.Equals(known.Folder, folder, StringComparison.OrdinalIgnoreCase)
+                && known.On > DateTime.UtcNow - LookAgainAfter && (known.Music is null || known.Music.StillThere()))
+                return known.Music;
         }
         var started = Environment.TickCount64;
-        var track = SteamSoundtrack(folder, name) ?? FolderSoundtrack(folder, name);
-        App.Note($"console: music for {name} {(track is null ? "none" : Path.GetFileName(track))}, looked in {Environment.TickCount64 - started} ms");
+        var track = minecraft ? Heard(GameFiles.Minecraft()) : Music(folder, name);
+        App.Note($"console: music for {name} {track?.Name ?? "none"}, looked in {Environment.TickCount64 - started} ms");
         lock (Gate)
         {
-            Records()[id] = new MusicRecord { Folder = folder, Track = track, On = DateTime.UtcNow };
+            Records()[id] = new MusicRecord { Folder = folder, Music = track, On = DateTime.UtcNow, Rules = Rules };
             Save();
         }
         return track;
     }
 
+    private static GameTrack? Music(string folder, string name)
+    {
+        var files = GameFiles.Look(folder);
+        if (Heard(GameFiles.Tile(files)) is { } tile) return tile;
+        if ((SteamSoundtrack(folder, name) ?? FolderSoundtrack(folder, name)) is { } file
+            && Heard(new GameTrack { File = file, Kind = OggSound.Is(file) ? GameTrack.Ogg : null }.Stamped()) is { } soundtrack) return soundtrack;
+        return GameFiles.Themes(files, Words(name)).Select(Heard).FirstOrDefault(t => t is not null);
+    }
+
+    /// <summary>Tries out a piece the launcher plays itself and notes how loud it is, or null when it can't be played.</summary>
+    private static GameTrack? Heard(GameTrack? track)
+    {
+        if (track?.Kind is null) return track; // Windows plays it
+        try
+        {
+            using var sound = SoundOf.Open(track);
+            track.Gain = SoundOf.GainFor(sound);
+            return track;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            App.Note($"console: music {track.Name} can't be played ({e.GetType().Name}: {e.Message})");
+            return null;
+        }
+    }
+
     // ---------- Finding it ----------
+
+    /// <summary>
+    /// The folder to look through: the game's own, or the one it is a part of when that is named after the game too
+    /// ("D:\Games\Some Game\bin\win64" is only where Some Game's program is). Never a folder that holds other games.
+    /// </summary>
+    private static string? FolderOf(Game game, string name)
+    {
+        var folder = Turbo.GameFolder(game);
+        var from = folder ?? game.InstallDir;
+        if (from is null || !Path.IsPathFullyQualified(from)) return null;
+        from = Path.TrimEndingDirectorySeparator(Path.GetFullPath(from));
+        var words = Words(name);
+        var above = Path.GetDirectoryName(from);
+        for (var i = 0; i < 3 && above is not null; i++, above = Path.GetDirectoryName(above))
+        {
+            if (above.Count(c => c == Path.DirectorySeparatorChar) < 2) break; // a drive or a top folder like D:\Games
+            var leaf = Words(Path.GetFileName(above));
+            var same = words.Count > 0 && string.Concat(words).Length >= 4 && leaf.Count >= words.Count && leaf.Take(words.Count).SequenceEqual(words);
+            if ((same || Path.GetFileName(above).Equals(Path.GetFileName(from), StringComparison.OrdinalIgnoreCase)) && Directory.Exists(above)) folder = above;
+        }
+        return folder;
+    }
+
+    private static readonly HashSet<string> MinecraftWords = ["minecraft", "launcher", "java", "edition", "for", "windows"];
+
+    /// <summary>Minecraft itself, not Minecraft Dungeons or Legends.</summary>
+    private static bool IsMinecraft(string name) => Words(name) is ["minecraft", ..] words && words.All(MinecraftWords.Contains);
 
     /// <summary>A Steam soundtrack for a game in a Steam library: steamapps\music\(the game's name and soundtrack words).</summary>
     private static string? SteamSoundtrack(string folder, string name)
@@ -287,8 +349,10 @@ public sealed class MusicRecord
 {
     /// <summary>The game's folder when it was looked through: a game that moved is looked through again.</summary>
     public string Folder { get; set; } = "";
-    /// <summary>The music file, or null for none.</summary>
-    public string? Track { get; set; }
+    /// <summary>The music, or null for none.</summary>
+    public GameTrack? Music { get; set; }
+    /// <summary>What the launcher knew to look for (<c>GameMusic.Rules</c>).</summary>
+    public int Rules { get; set; }
     public DateTime On { get; set; }
 }
 
