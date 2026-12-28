@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-28
+
 ### Added
 
 - **Start in Console Mode** in the gear menu, and in the settings of console mode's quick menu. With it on, the launcher opens straight into console mode, also when you open it from the tray. Off until you turn it on.
@@ -12,6 +14,11 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 ### Changed
 
 - Every game's music in console mode is as loud as Salad Launcher's own theme, from its first seconds on. Before, soundtracks played at one fixed volume, so one with a quiet beginning was hard to hear. The launcher now listens a few seconds ahead and turns each piece up or down as it plays, so there is no volume to set per game.
+
+### Fixed
+
+- **Minimize after launching a game** in the gear menu stays the way you set it. Before, it was on again every time the launcher started.
+- A launcher that starts straight in console mode no longer shows a small window for a moment first.
 
 ## [1.8.0] - 2026-12-28
 
@@ -166,7 +173,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.6.1...v1.7.0
