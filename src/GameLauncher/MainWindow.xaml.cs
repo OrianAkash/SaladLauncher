@@ -282,11 +282,18 @@ public sealed partial class MainWindow : Window
 
     private void SettingsMenu_Opening(object sender, object e)
     {
+        MinimizeToggle.IsChecked = WindowSettings.Current.MinimizeAfterLaunch;
         StartInConsoleToggle.IsChecked = PcControls.Settings.StartInConsole; // console mode's own settings have it too
         ShowHiddenToggle.IsChecked = _showHidden;
         // Nothing hidden: nothing to show, so the option rests (but can always be turned back off).
         ShowHiddenToggle.IsEnabled = _showHidden || _games.Any(g => g.Hidden);
         RefreshUpdateMenuItem();
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e)
+    {
+        WindowSettings.Current.MinimizeAfterLaunch = MinimizeToggle.IsChecked;
+        WindowSettings.Save();
     }
 
     private void StartInConsole_Click(object sender, RoutedEventArgs e)
@@ -733,7 +740,7 @@ public sealed partial class MainWindow : Window
             if (AppWindow.IsVisible)
             {
                 ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
-                if (MinimizeToggle.IsChecked && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+                if (WindowSettings.Current.MinimizeAfterLaunch && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
             }
             SearchBox.Text = "";
             ApplyFilter();
