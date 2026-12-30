@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-30
+
 ### Added
 
 - Turbo can close apps from the Microsoft Store, like iCloud and TranslucentTB, and opens them again after the game. Claude can be picked too. What it is working on stops while you play.
@@ -197,7 +199,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.1...v1.8.0
