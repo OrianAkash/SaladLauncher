@@ -33,7 +33,7 @@ public sealed partial class MainWindow
             _windowActive = active;
             if (active && !_inConsole && Interlocked.Exchange(ref _sayWhenBack, null) is { } say) say();
             if (!active) return;
-            if (_updateCheckDue) _ = CheckForUpdateAsync(asked: false);
+            if (_updateCheckDue) _ = CheckForUpdateAsync();
             AnnounceUpdate();
         };
         Root.Loaded += async (_, _) =>
@@ -52,39 +52,21 @@ public sealed partial class MainWindow
         if (_updateReady || Updater.IsInstalled == false) return;
         var playing = _inConsole && (!_windowActive || _console is { Starting: true });
         if (IsMinimized || !AppWindow.IsVisible || playing) _updateCheckDue = true; // checked when the window comes back
-        else _ = CheckForUpdateAsync(asked: false);
+        else _ = CheckForUpdateAsync();
     }
 
-    /// <param name="asked">From the menu: says what it found, even "nothing new". Otherwise it speaks only when a
-    /// new version is ready.</param>
-    private async Task CheckForUpdateAsync(bool asked)
+    /// <summary>Looks by itself, and speaks only when a new version is ready.</summary>
+    private async Task CheckForUpdateAsync()
     {
         _updateCheckDue = false;
-        if (asked) ShowToast("Checking for updates", null, InfoBarSeverity.Informational, glyph: UpdateGlyph);
-        if (_checkingForUpdate) return; // the check already running answers this one too
+        if (_checkingForUpdate) return;
         _checkingForUpdate = true;
         var state = await Updater.CheckAsync();
         _checkingForUpdate = false;
         App.Note(state == Updater.State.Ready ? $"update: {Updater.ReadyVersion} ready" : $"update: {state}");
-
-        switch (state)
-        {
-            case Updater.State.Ready:
-                ShowUpdateButton();
-                if (asked) _updateAnnounced = true;
-                if (asked) ShowUpdateToast();
-                else AnnounceUpdate();
-                break;
-            case Updater.State.UpToDate when asked:
-                ShowToast("You have the newest version", null, InfoBarSeverity.Success);
-                break;
-            case Updater.State.Failed when asked:
-                ShowToast("Could not check for updates", "Try again when you are online", InfoBarSeverity.Warning);
-                break;
-            case Updater.State.NotInstalled when asked:
-                ShowToast("This copy can't update itself", "Updates come with the installed launcher", InfoBarSeverity.Informational);
-                break;
-        }
+        if (state != Updater.State.Ready) return;
+        ShowUpdateButton();
+        AnnounceUpdate();
     }
 
     private void ShowUpdateButton()
@@ -108,28 +90,12 @@ public sealed partial class MainWindow
             return;
         }
         _updateAnnounced = true;
-        ShowUpdateToast();
-    }
-
-    private void ShowUpdateToast() =>
         ShowToast("Update ready", null, InfoBarSeverity.Informational, undo: RestartToUpdate, action: "Restart", glyph: UpdateGlyph);
+    }
 
     private void UpdateButton_Click(object sender, RoutedEventArgs e) => RestartToUpdate();
 
-    private void UpdateMenuItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (_updateReady) RestartToUpdate();
-        else _ = CheckForUpdateAsync(asked: true);
-    }
-
-    /// <summary>Gear menu: the item restarts once an update is in, and is gone in a copy that can't update.</summary>
-    private void RefreshUpdateMenuItem()
-    {
-        UpdateMenuItem.Text = _updateReady ? "Restart to update" : "Check for updates";
-        UpdateMenuItem.Visibility = Updater.IsInstalled == false ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    // ---------- Asked for in console mode ----------
+    // ---------- Asked for on the settings page or in console mode ----------
 
     public string? UpdateReady => _updateReady ? Updater.ReadyVersion : null;
 
@@ -138,7 +104,9 @@ public sealed partial class MainWindow
         _updateCheckDue = false;
         var state = await Updater.CheckAsync(downloading); // after one that is under way
         App.Note($"update: asked for, {(state == Updater.State.Ready ? $"{Updater.ReadyVersion} ready" : state)}");
-        if (state == Updater.State.Ready) ShowUpdateButton();
+        if (state != Updater.State.Ready) return state;
+        if (!_inConsole) _updateAnnounced = true; // the settings page says it
+        ShowUpdateButton();
         return state;
     }
 

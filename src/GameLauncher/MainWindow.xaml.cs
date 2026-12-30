@@ -24,7 +24,6 @@ public sealed partial class MainWindow : Window
     private Game? _heroGame;
     private bool _scanning;
     private bool _rebuildingSources;
-    /// <summary>"Show hidden games" (gear menu): hidden games join the grid, veiled and marked HIDDEN.</summary>
     private bool _showHidden;
 
     /// <summary>Windows' "Animation effects" setting. Off means state changes snap instead of move.</summary>
@@ -283,36 +282,51 @@ public sealed partial class MainWindow : Window
         PlaceThumbAfterLayout();
     }
 
-    // ---------- Settings menu ----------
+    // ---------- Settings ----------
 
-    private void SettingsMenu_Opening(object sender, object e)
+    private async void SettingsButton_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync();
+
+    /// <summary>The settings page. Turbo and the FPS counter open from it and come back to it: only one page can be open at
+    /// a time, so it closes meanwhile.</summary>
+    private async Task ShowSettingsAsync(bool toQuickLaunch = false)
     {
-        MinimizeToggle.IsChecked = WindowSettings.Current.MinimizeAfterLaunch;
-        StartInConsoleToggle.IsChecked = PcControls.Settings.StartInConsole; // console mode's own settings have it too
-        ShowHiddenToggle.IsChecked = _showHidden;
-        // Nothing hidden: nothing to show, so the option rests (but can always be turned back off).
-        ShowHiddenToggle.IsEnabled = _showHidden || _games.Any(g => g.Hidden);
-        RefreshUpdateMenuItem();
+        if (_dialogOpen || _tray is null) return;
+        _dialogOpen = true;
+        try
+        {
+            var settings = new SettingsDialog(this, _tray, toQuickLaunch) { XamlRoot = Root.XamlRoot };
+            while (true)
+            {
+                settings.Load();
+                await settings.ShowAsync();
+                ContentDialog? page = settings.Next switch
+                {
+                    SettingsDialog.Page.Turbo => new TurboDialog(turningOn: false),
+                    SettingsDialog.Page.Fps => new FrameRateDialog(_heroGame?.Hero, _animate),
+                    _ => null,
+                };
+                if (page is null) break;
+                page.XamlRoot = Root.XamlRoot;
+                await page.ShowAsync();
+            }
+        }
+        finally { _dialogOpen = false; }
+        TakeShortcut(); // closed in the middle of picking one: the old one is back
     }
 
-    private void Minimize_Click(object sender, RoutedEventArgs e)
+    /// <summary>"Show hidden games", like "Show hidden files": hidden games join the grid, veiled and marked HIDDEN.</summary>
+    internal bool ShowHidden
     {
-        WindowSettings.Current.MinimizeAfterLaunch = MinimizeToggle.IsChecked;
-        WindowSettings.Save();
+        get => _showHidden;
+        set
+        {
+            _showHidden = value;
+            RebuildSourceBar();
+            ApplyFilter(keepSelection: true);
+        }
     }
 
-    private void StartInConsole_Click(object sender, RoutedEventArgs e)
-    {
-        PcControls.Settings.StartInConsole = StartInConsoleToggle.IsChecked;
-        PcControls.SaveSettings();
-    }
-
-    private void ShowHidden_Click(object sender, RoutedEventArgs e)
-    {
-        _showHidden = ShowHiddenToggle.IsChecked;
-        RebuildSourceBar();
-        ApplyFilter(keepSelection: true);
-    }
+    internal bool HasHidden => _games.Any(g => g.Hidden);
 
     private void SourceBar_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

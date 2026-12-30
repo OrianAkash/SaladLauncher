@@ -177,8 +177,8 @@ public sealed partial class ConsoleView
             new MenuRow("\uE7F4", "When Windows starts")
             {
                 Value = () => _atSignIn switch { PcControls.SignIn.Console => "Console mode", PcControls.SignIn.Tray => "Wait in the tray", _ => "Nothing" },
-                Step = way => PickSignIn(Array.IndexOf(SignInChoices, _atSignIn) + way),
-                Act = () => PickSignIn((Array.IndexOf(SignInChoices, _atSignIn) + 1) % SignInChoices.Length),
+                Step = way => PickSignIn(Array.IndexOf(PcControls.SignInChoices, _atSignIn) + way),
+                Act = () => PickSignIn((Array.IndexOf(PcControls.SignInChoices, _atSignIn) + 1) % PcControls.SignInChoices.Length),
             });
         AddIdleSettings(); // ConsoleView.Idle.cs
 
@@ -188,12 +188,11 @@ public sealed partial class ConsoleView
             new MenuRow("\uE7E8", "Shut down") { Act = () => AskPower(PcControls.Power.ShutDown) });
     }
 
-    private static readonly PcControls.SignIn[] SignInChoices = [PcControls.SignIn.Nothing, PcControls.SignIn.Tray, PcControls.SignIn.Console];
 
     private void PickSignIn(int choice)
     {
-        if (choice < 0 || choice >= SignInChoices.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
-        PcControls.AtSignIn = SignInChoices[choice];
+        if (choice < 0 || choice >= PcControls.SignInChoices.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
+        PcControls.AtSignIn = PcControls.SignInChoices[choice];
         _atSignIn = PcControls.AtSignIn;
         RefreshMenu();
         UiSound.Play(UiSound.Kind.Move);

@@ -411,10 +411,7 @@ public sealed partial class ConsoleView
         IdleLayer.Children.Insert(0, _idleArt);
     }
 
-
     // ---------- Sleep when idle ----------
-
-    private static readonly int[] SleepChoices = [0, 15, 30, 60, 120]; // minutes, 0 is off
 
     private bool _sleepSoon;
     private int _sleepTicket;
@@ -558,15 +555,15 @@ public sealed partial class ConsoleView
         },
         new MenuRow("\uE708", "Sleep when idle")
         {
-            Value = () => PcControls.Settings.SleepAfter switch { <= 0 => "Off", 60 => "1 hour", 120 => "2 hours", var minutes => $"{minutes} min" },
-            Step = way => PickSleep(Array.IndexOf(SleepChoices, PcControls.Settings.SleepAfter) + way),
-            Act = () => PickSleep((Array.IndexOf(SleepChoices, PcControls.Settings.SleepAfter) + 1) % SleepChoices.Length),
+            Value = () => ConsoleSettings.SleepText(PcControls.Settings.SleepAfter),
+            Step = way => PickSleep(Array.IndexOf(ConsoleSettings.SleepChoices, PcControls.Settings.SleepAfter) + way),
+            Act = () => PickSleep((Array.IndexOf(ConsoleSettings.SleepChoices, PcControls.Settings.SleepAfter) + 1) % ConsoleSettings.SleepChoices.Length),
         });
 
     private void PickSleep(int choice)
     {
-        if (choice < 0 || choice >= SleepChoices.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
-        Keep(s => s.SleepAfter = SleepChoices[choice]);
+        if (choice < 0 || choice >= ConsoleSettings.SleepChoices.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
+        Keep(s => s.SleepAfter = ConsoleSettings.SleepChoices[choice]);
         _sleepNotBefore = 0;
         SetIdleTimer();
         RefreshMenu();

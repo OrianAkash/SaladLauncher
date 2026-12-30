@@ -452,7 +452,7 @@
 
             <!-- The launcher group: a capsule of its own, centered on the bar. The picked launcher sits on a thumb
                  that slides to the one you click (MainWindow.TopBar.cs). Only launchers live here; hidden games are a
-                 setting (gear menu), not a launcher. -->
+                 setting (Settings), not a launcher. -->
             <Border x:Name="SourceGroup" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Padding="2" CornerRadius="17" BorderThickness="1"
                     Background="{ThemeResource PlateFill}" BorderBrush="{ThemeResource PlateStroke}">
@@ -531,21 +531,8 @@
                     </Grid>
                 </Button>
                 <Button x:Name="SettingsButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
-                        CornerRadius="17" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
+                        CornerRadius="17" Click="SettingsButton_Click" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
-                    <Button.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="SettingsMenu_Opening">
-                            <ToggleMenuFlyoutItem x:Name="MinimizeToggle" Text="Minimize after launching a game" Click="Minimize_Click" />
-                            <ToggleMenuFlyoutItem x:Name="StartInConsoleToggle" Text="Start in Console Mode" Click="StartInConsole_Click" />
-                            <!-- Like "Show hidden files": hidden games join the grid, veiled and marked HIDDEN. -->
-                            <ToggleMenuFlyoutItem x:Name="ShowHiddenToggle" Text="Show hidden games" Click="ShowHidden_Click" />
-                            <MenuFlyoutItem Text="Turbo settings" Click="TurboSettings_Click" />
-                            <MenuFlyoutItem Text="FPS counter" Click="FrameRateSettings_Click" />
-                            <MenuFlyoutItem Text="Quick launch" Click="QuickSettings_Click" />
-                            <!-- "Restart to update" once a new version is in; gone in a copy that isn't installed. -->
-                            <MenuFlyoutItem x:Name="UpdateMenuItem" Text="Check for updates" Click="UpdateMenuItem_Click" />
-                        </MenuFlyout>
-                    </Button.Flyout>
                 </Button>
             </StackPanel>
         </Grid>

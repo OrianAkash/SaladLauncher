@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Turbo settings, laid out like a settings page: grouped rows, each with a switch, a short header above
-     a group and a one line note under it. Opens the first time Turbo is turned on, and from Turbo
-     settings in the gear menu. Settings text is the system font, like the rest of Windows settings. -->
+     a group and a one line note under it. Opens the first time Turbo is turned on, and from
+     Settings. Settings text is the system font, like the rest of Windows settings. -->
 <ContentDialog
     x:Class="GameLauncher.TurboDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

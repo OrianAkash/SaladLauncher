@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     private bool _turboByPointer; // the last press on the switch was a click, so its knob may slide
     private FrameworkElement? _turboKnob;
 
-    private bool TurboOn => TurboSwitch.IsChecked == true;
+    internal bool TurboOn => TurboSwitch.IsChecked == true;
 
     private void SetUpTurbo()
     {
@@ -248,12 +248,8 @@ public sealed partial class MainWindow
         if (!TurboOn && Turbo.Active) await EndTurboAsync(early: true);
     }
 
-    private async void TurboSettings_Click(object sender, RoutedEventArgs e) => await ShowTurboSettingsAsync(turningOn: false);
-
-    /// <summary>FPS counter settings (FrameRateDialog). Its screen picture shows the "Jump back in" game's banner,
-    /// already decoded for the banner.</summary>
-    private async void FrameRateSettings_Click(object sender, RoutedEventArgs e) => await ShowFrameRateSettingsAsync();
-
+    /// <summary>FPS counter settings (FrameRateDialog), straight from a message about it. Its screen picture shows the
+    /// "Jump back in" game's banner, already decoded for the banner.</summary>
     private async Task ShowFrameRateSettingsAsync()
     {
         if (_dialogOpen) return;

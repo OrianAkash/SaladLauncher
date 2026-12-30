@@ -10,7 +10,7 @@ namespace GameLauncher;
 /// Changing the library by hand: add a game the scanners can't find (like Steam's "Add a Non-Steam
 /// Game"), edit or remove games you added, and hide or show any game.
 /// Hiding is the way to drop a game a scanner finds (it would come back on the next scan otherwise),
-/// so it is instant and undone with Undo (Ctrl+Z) or later with "Show hidden games" in the gear menu.
+/// so it is instant and undone with Undo (Ctrl+Z) or later with "Show hidden games" in Settings.
 /// Removing only exists for games you added, and asks first.
 /// </summary>
 public sealed partial class MainWindow

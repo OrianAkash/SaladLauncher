@@ -38,8 +38,8 @@ public sealed partial class MainWindow
             {
                 var title = $"Another app already uses {QuickLaunch.Settings.Shortcut}";
                 if (AppWindow.IsVisible)
-                    ShowToast(title, "Pick another shortcut for quick launch", InfoBarSeverity.Warning, undo: () => _ = ShowQuickSettingsAsync(), action: "Change");
-                else _tray?.Notify(title, "Pick another shortcut in the gear menu under Quick launch");
+                    ShowToast(title, "Pick another shortcut for quick launch", InfoBarSeverity.Warning, undo: () => _ = ShowSettingsAsync(toQuickLaunch: true), action: "Change");
+                else _tray?.Notify(title, "Pick another shortcut in Settings under Quick launch");
             }
             await Task.Delay(1500); // after the first frame, the scan and its pictures
             if (QuickLaunch.Settings.On && !_quitting) MakeQuick();
@@ -143,14 +143,4 @@ public sealed partial class MainWindow
         RescanIfOld();
     }
 
-    private async void QuickSettings_Click(object sender, RoutedEventArgs e) => await ShowQuickSettingsAsync();
-
-    private async Task ShowQuickSettingsAsync()
-    {
-        if (_dialogOpen || _tray is null) return;
-        _dialogOpen = true;
-        try { await new QuickDialog(_tray) { XamlRoot = Root.XamlRoot }.ShowAsync(); }
-        finally { _dialogOpen = false; }
-        TakeShortcut(); // closed in the middle of picking one: the old one is back
-    }
 }

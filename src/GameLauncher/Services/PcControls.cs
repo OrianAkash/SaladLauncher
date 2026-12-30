@@ -138,11 +138,14 @@ internal static unsafe partial class PcControls
 
     public enum SignIn { Nothing, Console, Tray }
 
+    /// <summary>In the order the settings list them.</summary>
+    public static readonly SignIn[] SignInChoices = [SignIn.Nothing, SignIn.Tray, SignIn.Console];
+
     private static SignIn? _pretendSignIn; // tests (dry run)
 
-    /// <summary>What Salad Launcher does when you sign in to Windows: nothing, open in console mode (its quick menu),
-    /// or wait in the tray for the shortcut (quick launch's settings). One or the other: it is one line in your own
-    /// startup list, no admin rights, and it shows in Task Manager's Startup apps like any other.</summary>
+    /// <summary>What Salad Launcher does when you sign in to Windows: nothing, open in console mode,
+    /// or wait in the tray for the shortcut. One choice in the settings, on the desktop and in console mode: it is one line
+    /// in your own startup list, no admin rights, and it shows in Task Manager's Startup apps like any other.</summary>
     public static SignIn AtSignIn
     {
         get
@@ -227,6 +230,10 @@ public sealed class ConsoleSettings
 
     /// <summary>Minutes until the PC goes to sleep by itself in console mode. 0, never, until somebody picks one.</summary>
     public int SleepAfter { get; set; }
+
+    public static readonly int[] SleepChoices = [0, 15, 30, 60, 120];
+
+    public static string SleepText(int minutes) => minutes switch { <= 0 => "Off", 60 => "1 hour", 120 => "2 hours", _ => $"{minutes} minutes" };
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
