@@ -26,6 +26,8 @@
             </ResourceDictionary.ThemeDictionaries>
 
             <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text</FontFamily>
+            <!-- Taller than Windows' own 756 where the window has room, so the apps at the end show. -->
+            <x:Double x:Key="ContentDialogMaxHeight">1000</x:Double>
 
             <Style x:Key="DialogTitle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Segoe UI Variable Display" />
@@ -66,23 +68,29 @@
         <TextBlock Text="Turbo" Style="{StaticResource DialogTitle}" />
     </ContentDialog.Title>
 
-    <StackPanel Width="420">
-        <StackPanel x:Name="PowerGroup" Style="{StaticResource Group}" />
-        <TextBlock x:Name="PowerNote" Style="{StaticResource GroupNote}" />
+    <!-- A dialog doesn't scroll by itself: a long list of apps would end below its edge. The bar is out in the margin. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-20,0" Padding="0,0,20,0">
+        <StackPanel Width="420">
+            <StackPanel x:Name="PowerGroup" Style="{StaticResource Group}" />
+            <TextBlock x:Name="PowerNote" Style="{StaticResource GroupNote}" />
 
-        <TextBlock Text="Pause while playing" Style="{StaticResource GroupHeader}" />
-        <StackPanel x:Name="ServiceGroup" Style="{StaticResource Group}" />
-        <TextBlock Text="Windows asks for permission first" Style="{StaticResource GroupNote}" />
+            <TextBlock Text="Pause while playing" Style="{StaticResource GroupHeader}" />
+            <StackPanel x:Name="ServiceGroup" Style="{StaticResource Group}" />
+            <TextBlock Text="Windows asks for permission first" Style="{StaticResource GroupNote}" />
 
-        <TextBlock Text="Slow down while playing" Style="{StaticResource GroupHeader}" />
-        <StackPanel x:Name="SlowGroup" Style="{StaticResource Group}" />
-        <TextBlock Text="Music, voice chat and the app you switch to stay fast" Style="{StaticResource GroupNote}" />
+            <TextBlock Text="Slow down while playing" Style="{StaticResource GroupHeader}" />
+            <StackPanel x:Name="SlowGroup" Style="{StaticResource Group}" />
+            <TextBlock Text="Music, voice chat and the app you switch to stay fast" Style="{StaticResource GroupNote}" />
 
-        <TextBlock Text="Close while playing" Style="{StaticResource GroupHeader}" />
-        <StackPanel Style="{StaticResource Group}">
-            <StackPanel x:Name="AppGroup" />
-            <TextBlock x:Name="NoApps" Text="No other apps are open" Style="{StaticResource EmptyRowText}" Visibility="Collapsed" />
+            <TextBlock Text="Close while playing" Style="{StaticResource GroupHeader}" />
+            <StackPanel x:Name="LauncherGroup" Style="{StaticResource Group}" />
+            <TextBlock Text="One your game needs or that is downloading stays open" Style="{StaticResource GroupNote}" />
+
+            <StackPanel Style="{StaticResource Group}" Margin="0,14,0,0">
+                <StackPanel x:Name="AppGroup" />
+                <TextBlock x:Name="NoApps" Text="No other apps are open" Style="{StaticResource EmptyRowText}" Visibility="Collapsed" />
+            </StackPanel>
+            <TextBlock Text="Opened again after, back in the tray if they were there" Style="{StaticResource GroupNote}" />
         </StackPanel>
-        <TextBlock Text="Closed like clicking X, then opened again after" Style="{StaticResource GroupNote}" />
-    </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

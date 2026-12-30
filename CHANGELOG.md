@@ -4,6 +4,19 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Turbo closes the game launchers your game doesn't need, and starts them again when the game closes, back in the tray. The launcher your game runs through stays open, and so does one that is downloading or updating, or that has a game running. It is on by itself while Turbo is on. **Other game launchers** in Turbo settings turns it off.
+- Turbo can close apps that are only in the tray. They are in the list in Turbo settings now, next to the open apps, and come back to the tray after the game.
+
+### Changed
+
+- Apps and launchers that come back after a game in console mode stay behind its screen.
+
+### Fixed
+
+- Turbo settings scrolls. Before, the apps at the end of a long list were out of reach.
+
 ## [1.9.0] - 2026-12-28
 
 ### Added

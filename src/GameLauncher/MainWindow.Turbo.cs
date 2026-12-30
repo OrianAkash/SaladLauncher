@@ -282,7 +282,11 @@ public sealed partial class MainWindow
         // Off the UI thread: Windows' permission prompt waits for the user.
         // Console mode: no services, since pausing them brings up Windows' permission prompt and a controller can't answer it.
         var services = !_inConsole;
-        var begun = await Task.Run(() => Turbo.Begin(game, folder, services));
+        // Launchers this game doesn't need close first, which can take a moment: the click is answered at once.
+        if (!_inConsole && AppWindow.IsVisible && await Task.Run(() => Turbo.ClosesLaunchers(game)))
+            ShowToast($"Launching {game.Name}", "Closing other launchers first", InfoBarSeverity.Informational);
+        var library = _games;
+        var begun = await Task.Run(() => Turbo.Begin(game, folder, library, services));
         return (begun, begun.ServicesDeclined ? "Turbo is on, Windows services stay as they are" : "Turbo is on until the game closes");
     }
 
@@ -307,8 +311,8 @@ public sealed partial class MainWindow
         try { ran = await Task.Run(() => Turbo.WaitForGameToCloseAsync(cancel), cancel); }
         catch (OperationCanceledException) { return; }
         if (!Turbo.Active) return; // already put back (switched off)
-        var console = _inConsole;
-        var ended = await Task.Run(() => Turbo.End(minimized: console));
+        var screen = ScreenForTurbo();
+        var ended = await Task.Run(() => Turbo.End(screen));
         if (_inConsole) { ConsoleGameClosed(play, ended.AppsReopened > 0); return; } // home again, no need to say so
         ShowToast("Turbo finished",
                   !ran ? "The game didn't start, so everything is back"
@@ -317,11 +321,19 @@ public sealed partial class MainWindow
                   InfoBarSeverity.Informational);
     }
 
+    /// <summary>Console mode's screen stays above the apps that come back, until another game is started there.</summary>
+    private Turbo.ConsoleScreen? ScreenForTurbo()
+    {
+        if (!_inConsole) return null;
+        var play = _consolePlays;
+        return new Turbo.ConsoleScreen(WinRT.Interop.WindowNative.GetWindowHandle(this), Up: () => _inConsole, Taken: () => _consolePlays != play);
+    }
+
     private async Task EndTurboAsync(bool early)
     {
         _turboWatch?.Cancel();
-        var console = _inConsole;
-        var ended = await Task.Run(() => Turbo.End(minimized: console));
+        var screen = ScreenForTurbo();
+        var ended = await Task.Run(() => Turbo.End(screen));
         if (early)
             ShowToast("Turbo off", ended.AppsReopened > 0
                 ? $"Everything is back, and {Game.Plural(ended.AppsReopened, "app")} opened again"
