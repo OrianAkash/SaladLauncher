@@ -4,6 +4,12 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-31
+
+### Changed
+
+- Console mode: how long you played a game is in its own pill at the bottom right of the home screen. Over Play it only says when you last played.
+
 ## [1.12.0] - 2026-12-31
 
 ### Added
@@ -236,7 +242,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.9.0...v1.10.0
