@@ -164,8 +164,9 @@ public sealed partial class MainWindow
     private Storyboard? _playTint;
 
     /// <summary>
-    /// Recolors the picked tile's Play button and its ring to go with the game in the glass, or back to Windows' accent (null). Blends over <paramref name="ms"/>, at once with Windows animations off. Contrast
-    /// themes keep their own colors: these brushes are only in the normal theme.
+    /// Recolors the picked tile's Play button and its ring to go with the game in the glass, or back to Windows' accent
+    /// (null). Blends over <paramref name="ms"/>, at once with Windows animations off. Contrast themes keep their own
+    /// colors: these brushes are only in the normal theme.
     /// </summary>
     private void TintPlay(uint? main, int ms)
     {

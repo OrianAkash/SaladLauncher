@@ -17,6 +17,8 @@ public sealed partial class MainWindow
     private const int LeastWidth = 760, LeastHeight = 560;
 
     private DispatcherTimer? _placeTimer;
+    /// <summary>Where Windows put it, until there is a place to remember: maximized right away the first time, it goes back to this.</summary>
+    private WindowPlace? _firstPlace;
     /// <summary>It was left maximized, and hasn't been on screen yet.</summary>
     private bool _opensMaximized;
 
@@ -33,6 +35,7 @@ public sealed partial class MainWindow
         }
         else AppWindow.Resize(new SizeInt32(FirstWidth, FirstHeight));
         _opensMaximized = place is { Maximized: true };
+        _firstPlace = PlaceNow();
 
         AppWindow.Changed += (_, e) =>
         {
@@ -59,19 +62,14 @@ public sealed partial class MainWindow
     private void SavePlace()
     {
         if (_inConsole || !AppWindow.IsVisible || AppWindow.Presenter is not OverlappedPresenter { State: var state } || state == OverlappedPresenterState.Minimized) return;
-        var known = WindowSettings.Current.Place;
-        WindowPlace now;
-        if (state == OverlappedPresenterState.Maximized)
-        {
-            // Where it goes back to stays what it was before.
-            if (known is null) return;
-            now = known with { Maximized = true };
-        }
-        else now = new WindowPlace(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height, Maximized: false);
-        if (now == known) return;
+        // Maximized, where it goes back to stays what it was before.
+        var now = state == OverlappedPresenterState.Maximized ? (WindowSettings.Current.Place ?? _firstPlace ?? PlaceNow()) with { Maximized = true } : PlaceNow();
+        if (now == WindowSettings.Current.Place) return;
         WindowSettings.Current.Place = now;
         WindowSettings.Save();
     }
+
+    private WindowPlace PlaceNow() => new(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height, Maximized: false);
 
     /// <summary>The first time on screen.</summary>
     public void Open()

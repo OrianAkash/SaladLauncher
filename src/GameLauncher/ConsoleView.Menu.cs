@@ -188,7 +188,6 @@ public sealed partial class ConsoleView
             new MenuRow("\uE7E8", "Shut down") { Act = () => AskPower(PcControls.Power.ShutDown) });
     }
 
-
     private void PickSignIn(int choice)
     {
         if (choice < 0 || choice >= PcControls.SignInChoices.Length) { UiSound.Play(UiSound.Kind.Bump); return; }
