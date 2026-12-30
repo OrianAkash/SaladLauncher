@@ -201,11 +201,12 @@ public sealed partial class ConsoleView
         return tile;
     }
 
-    /// <summary>The game that is open, also when the highlight is somewhere else: Play's sign on a white disc.</summary>
+    /// <summary>The game that is open, also when the highlight is somewhere else: Play's sign on a white disc. In the corner
+    /// that still shows when its cover is the one cut off by the screen's edge.</summary>
     private static Border PlayingMark(double size, double margin)
     {
         var mark = CornerMark("\uF5B0", size, margin);
-        (mark.HorizontalAlignment, mark.Background) = (HorizontalAlignment.Left, White);
+        (mark.VerticalAlignment, mark.Background) = (VerticalAlignment.Bottom, White);
         if (mark.Child is FontIcon sign) sign.Foreground = Ink;
         return mark;
     }

@@ -204,7 +204,7 @@
                     <Grid x:Name="SearchLine" Grid.Row="0" Margin="96,0,96,0" Height="52" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center" HorizontalAlignment="Left">
                             <FontIcon Glyph="&#xE721;" FontSize="24" Foreground="White" Opacity="0.7" IsTextScaleFactorEnabled="False" />
-                            <TextBlock x:Name="SearchText" FontSize="34" FontWeight="SemiBold" FontStretch="SemiCondensed" Foreground="White"
+                            <TextBlock x:Name="SearchText" TextLineBounds="Tight" FontSize="34" FontWeight="SemiBold" FontStretch="SemiCondensed" Foreground="White"
                                        VerticalAlignment="Center" IsTextScaleFactorEnabled="False" />
                             <Rectangle x:Name="SearchCaret" Width="3" Height="34" Fill="White" VerticalAlignment="Center" Margin="-13,0,0,0" />
                         </StackPanel>
@@ -239,7 +239,7 @@
                                         <FontIcon Glyph="&#xE735;" FontSize="16" Foreground="White" IsTextScaleFactorEnabled="False" />
                                     </Border>
                                     <Border x:Name="RunningOnTile" x:Load="{x:Bind IsRunning, Mode=OneWay}" Width="36" Height="36" Margin="10" CornerRadius="18"
-                                            HorizontalAlignment="Left" VerticalAlignment="Top" Background="White">
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="White">
                                         <FontIcon Glyph="&#xF5B0;" FontSize="16" Foreground="#FF101216" IsTextScaleFactorEnabled="False" />
                                     </Border>
                                 </Grid>
