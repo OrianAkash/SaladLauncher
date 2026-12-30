@@ -544,6 +544,10 @@
                   KeyDown="GamesGrid_KeyDown" PreviewKeyDown="GamesGrid_PreviewKeyDown"
                   ContainerContentChanging="GamesGrid_ContainerContentChanging" Loaded="GamesGrid_Loaded"
                   ItemContainerStyle="{StaticResource TileItemStyle}">
+            <!-- None: a list that fades in on every letter reads as blinking. -->
+            <GridView.ItemContainerTransitions>
+                <TransitionCollection />
+            </GridView.ItemContainerTransitions>
             <GridView.Header>
                 <StackPanel>
                     <!-- Jump back in: the most likely next action gets the most room. -->

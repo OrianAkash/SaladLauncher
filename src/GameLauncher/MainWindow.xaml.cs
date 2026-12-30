@@ -321,6 +321,7 @@ public sealed partial class MainWindow : Window
         set
         {
             _showHidden = value;
+            _hiddenForSearch = false;
             RebuildSourceBar();
             ApplyFilter(keepSelection: true);
         }
@@ -419,6 +420,7 @@ public sealed partial class MainWindow : Window
     {
         // Spaces alone search for nothing (and a Space that pressed the search circle lands here too).
         if (SearchBox.Text.Length > 0 && string.IsNullOrWhiteSpace(SearchBox.Text)) { SearchBox.Text = ""; return; }
+        if (_hiddenForSearch && SearchBox.Text.Length == 0) _showHidden = _hiddenForSearch = false;
         ApplyFilter(keepTiles: true);
         SearchTextChanged();
     }
@@ -483,6 +485,9 @@ public sealed partial class MainWindow : Window
     /// <summary>The empty page's button shows the games you hid, not the other launchers.</summary>
     private bool _emptyShowsHidden;
 
+    /// <summary>They are shown for this search only: they go again with it.</summary>
+    private bool _hiddenForSearch;
+
     private void UpdateEmptyState()
     {
         var empty = _visible.Count == 0;
@@ -530,7 +535,7 @@ public sealed partial class MainWindow : Window
 
     private void EmptyShowAll_Click(object sender, RoutedEventArgs e)
     {
-        if (_emptyShowsHidden) _showHidden = true;
+        if (_emptyShowsHidden) _showHidden = _hiddenForSearch = true;
         _sourceFilter = AllSources;
         RebuildSourceBar();
         ApplyFilter();
