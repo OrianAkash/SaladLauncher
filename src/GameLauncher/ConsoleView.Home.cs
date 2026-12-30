@@ -406,6 +406,8 @@ public sealed partial class ConsoleView
             InfoTitle.Visibility = Visibility.Visible;
             InfoTitle.Text = "LIBRARY";
             InfoMeta.Text = Game.Plural(_host.ConsoleGames.Count, "game");
+            InfoMeta.Visibility = Visibility.Visible;
+            ShowHours(null);
             InfoSource.Text = "";
             PlayLabel.Text = "Open";
             PlayGlyph.Visibility = Visibility.Visible;

@@ -70,7 +70,7 @@ internal partial interface IConsoleHost
 /// (an original design: Salad Launcher's own type, glass and colors).
 /// - Home: the games you played last in a row, the focused one lifted under a white ring at the left while the
 ///   row slides past it; its art fills the screen, its colors wash the dark under it, and its logo, when you
-///   last played and Play (in its own color) sit at the bottom left.
+///   last played and Play (in its own color) sit at the bottom left, how long you played it at the bottom right.
 /// - Library: every game as covers, one launcher at a time or all, and search with an on screen keyboard.
 /// - Top bar: Home and Library, Search, the quick menu and Turbo, then the controller's battery and the time.
 /// - Quick menu (the Menu button): the music other apps play, volume and sound output, Turbo, FPS counter, HDR, settings,
@@ -120,6 +120,9 @@ public sealed partial class ConsoleView : UserControl
         LibraryShade.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
         InfoLogo.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
         TurboMarkRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
+        // Darker than the round buttons: some pictures have words or switches right under it.
+        (HoursPill.Background, HoursPill.BorderBrush) = (new SolidColorBrush(Windows.UI.Color.FromArgb(0xD6, 0x14, 0x17, 0x1C)), GlassEdge);
+        HoursPill.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         ElementCompositionPreview.SetElementChildVisual(ShadeCorner, SoftShade(new(0.94f, -0.03f), new(0.42f, 0.34f),
             (0f, 0.62f), (0.3f, 0.56f), (0.5f, 0.42f), (0.7f, 0.2f), (0.86f, 0.06f), (1f, 0f)));
         ElementCompositionPreview.GetElementVisual(BackBlack).Opacity = 0;

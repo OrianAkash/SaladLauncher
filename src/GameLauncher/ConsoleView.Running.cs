@@ -49,19 +49,32 @@ public sealed partial class ConsoleView
     /// <summary>Hours played as last read, by game: there at once the next time, and read again behind it.</summary>
     private readonly Dictionary<string, string?> _hoursPlayed = [];
 
-    /// <summary>"Played 2 days ago, 128 hours in total". The hours come from files, so they are read off this thread.</summary>
+    /// <summary>"Played 2 days ago" over Play, and "128 hours played" in its pill at the bottom right. The hours come from
+    /// files, so they are read off this thread.</summary>
     private async void ShowMeta(Game game)
     {
-        Show(_hoursPlayed.GetValueOrDefault(game.Id));
+        Show(known: _hoursPlayed.TryGetValue(game.Id, out var last), last);
         await Task.Delay(150); // not for every game the highlight only passes
         if (!Here()) return;
         var hours = await Task.Run(() => Playtime.Text(Playtime.Of(game)));
         _hoursPlayed[game.Id] = hours;
-        if (Here()) Show(hours);
+        if (Here()) Show(known: true, hours);
 
         bool Here() => ReferenceEquals(game, FocusedShelfGame);
-        void Show(string? hours) =>
-            InfoMeta.Text = Game.PlayedLine(IsRunning(game) ? "Playing now" : game.LastPlayed is not null ? game.LastPlayedText : hours is null ? "Not played yet" : "", hours);
+        void Show(bool known, string? hours)
+        {
+            // A store can know the hours of a game and not when it was played: then only the pill says something.
+            InfoMeta.Text = IsRunning(game) ? "Playing now" : game.LastPlayed is not null ? game.LastPlayedText : known && hours is null ? "Not played yet" : "";
+            InfoMeta.Visibility = InfoMeta.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowHours(hours);
+        }
+    }
+
+    /// <param name="hours">Null: the pill goes away, with what it said still in it while it fades.</param>
+    private void ShowHours(string? hours)
+    {
+        if (hours is not null) HoursText.Text = $"{hours} played";
+        HoursPill.Opacity = hours is null ? 0 : 1;
     }
 
     private void AddCloseAction() =>
