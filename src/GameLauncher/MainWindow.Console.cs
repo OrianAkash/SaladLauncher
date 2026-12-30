@@ -54,6 +54,7 @@ public sealed partial class MainWindow : IConsoleHost
         AtStart(DoNotDisturb.Recover);
         if (!App.StartsInTray && (PcControls.Settings.StartInConsole || Environment.GetCommandLineArgs().Contains(PcControls.ConsoleArgument)))
         {
+            (_wasMaximized, _opensMaximized) = (_opensMaximized, false); // for when it goes back to the desktop
             AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen); // before it shows, or a small window flashes by first
             Root.Loaded += (_, _) => EnterConsole();
         }
@@ -127,7 +128,8 @@ public sealed partial class MainWindow : IConsoleHost
         // Already full screen when it was opened again before it was quite closed.
         if (AppWindow.Presenter is OverlappedPresenter { State: var state })
         {
-            _wasMaximized = state == OverlappedPresenterState.Maximized;
+            _wasMaximized = state == OverlappedPresenterState.Maximized || _opensMaximized;
+            _opensMaximized = false;
             AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         }
 

@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         FrontChanged += active =>
         {
             _windowActive = active;
+            if (active && !_inConsole && Interlocked.Exchange(ref _sayWhenBack, null) is { } say) say();
             if (!active) return;
             if (_updateCheckDue) _ = CheckForUpdateAsync(asked: false);
             AnnounceUpdate();

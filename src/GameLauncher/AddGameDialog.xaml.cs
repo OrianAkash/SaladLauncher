@@ -4,8 +4,10 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.System;
 
 namespace GameLauncher;
 
@@ -60,7 +62,12 @@ public sealed partial class AddGameDialog : ContentDialog
                 _startMenu = await Task.Run(GameLibrary.StartMenuPrograms);
                 FillStartMenu();
             };
-        if (editing is null) return;
+        if (editing is null)
+        {
+            // Most games are in the Start menu: typing narrows that list down, and a path is for the few that aren't.
+            Opened += (_, _) => StartMenuFilter.Focus(FocusState.Programmatic);
+            return;
+        }
 
         DialogTitle.Text = "Edit game";
         PrimaryButtonText = "Save";
@@ -131,7 +138,7 @@ public sealed partial class AddGameDialog : ContentDialog
         foreach (var entry in _startMenu)
         {
             if (_inLibrary.Contains(entry.Path)) continue;
-            if (q.Length > 0 && !entry.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+            if (q.Length > 0 && QuickSearch.Rank(entry.Name, q) is null
                              && !entry.Folder.Contains(q, StringComparison.CurrentCultureIgnoreCase)) continue;
 
             var row = new StackPanel { Padding = new Thickness(0, 6, 0, 6) };
@@ -154,6 +161,16 @@ public sealed partial class AddGameDialog : ContentDialog
     }
 
     private void StartMenuFilter_TextChanged(object sender, TextChangedEventArgs e) => FillStartMenu();
+
+    /// <summary>Down goes into the list, and Enter takes its first program when none is picked.</summary>
+    private void StartMenuFilter_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (StartMenuList.Items.Count == 0 || StartMenuList.SelectedIndex >= 0 && e.Key == VirtualKey.Enter) return;
+        if (e.Key is not (VirtualKey.Down or VirtualKey.Enter)) return;
+        if (StartMenuList.SelectedIndex < 0) StartMenuList.SelectedIndex = 0;
+        if (e.Key == VirtualKey.Down) (StartMenuList.ContainerFromIndex(StartMenuList.SelectedIndex) as Control)?.Focus(FocusState.Keyboard);
+        e.Handled = true;
+    }
 
     private void StartMenuList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -191,6 +208,17 @@ public sealed partial class AddGameDialog : ContentDialog
         if (cancel.IsCancellationRequested || GameName != typed) return;
         // Only what you'd pick: the name exactly as typed isn't worth a list of one.
         NameBox.ItemsSource = found.Count == 0 || (found.Count == 1 && found[0].Name == typed) ? null : new MatchCollection(found);
+    }
+
+    /// <summary>Esc puts Steam's suggestions away, and without any it closes the window like it does everywhere else. On its
+    /// own the box took it, and emptied the name.</summary>
+    private void NameBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        _suggesting?.Cancel();
+        if (NameBox.IsSuggestionListOpen) NameBox.IsSuggestionListOpen = false;
+        else Hide();
     }
 
     private void NameBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)

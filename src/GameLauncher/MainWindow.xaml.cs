@@ -65,8 +65,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         // The app icon for Alt+Tab and the taskbar: from the exe itself, no file to read.
         if (Native.AppIcon() is var icon and not 0) AppWindow.SetIcon(Microsoft.UI.Win32Interop.GetIconIdFromIcon(icon));
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 900));
-        if (AppWindow.Presenter is OverlappedPresenter p) p.PreferredMinimumWidth = 760;
+        SetUpPlace();
 
         // Hero art fades in once decoded instead of popping. Fades only (no movement),
         // so they stay on even with reduced motion.
@@ -83,6 +82,7 @@ public sealed partial class MainWindow : Window
         SetUpConsole();
         WatchFront();
         SetUpQuickLaunch();
+        SetUpRunning();
 
         // First frame: show whatever the last scan found. No disk walking yet.
         _games = GameLibrary.Sort(GameLibrary.LoadCache());
@@ -94,6 +94,7 @@ public sealed partial class MainWindow : Window
         // Keys go somewhere from the start (typing anywhere searches), without a keyboard focus ring at launch.
         // Not while it starts in the tray: that would take the front from the app in use (ComeUp does it then).
         Root.Loaded += (_, _) => { if (AppWindow.IsVisible) SearchButton.Focus(FocusState.Pointer); };
+        Root.KeyDown += Root_KeyDown;
         AtStart(() => { var games = _games.ToList(); _ = Task.Run(() => Playtime.Recover(games)); });
         AtStart(async () => await RescanAsync(quiet: _games.Count > 0));
     }
@@ -179,12 +180,15 @@ public sealed partial class MainWindow : Window
             games = GameLibrary.Sort(games.Concat(_games.Where(g => g.IsAdded && !scanned.Contains(g))));
             var withArt = ArtLibrary.Apply(games).Count; // art found or made before: scanners report the game without it
             App.Note($"scan: {games.Count} games in {(DateTime.Now - started).TotalMilliseconds:0} ms, art put back on {withArt}{(errors.Count > 0 ? ", errors: " + string.Join("; ", errors) : "")}");
-            var fresh = games.Count(g => !now.ContainsKey(g.Id));
-            // Console mode looks by itself every now and then, mostly for nothing: then nothing on screen is made again.
-            if (_inConsole && GameLibrary.Same(_games, games)) games = _games;
+            var fresh = games.Where(g => !now.ContainsKey(g.Id)).ToList();
+            if (now.Count > 0) foreach (var g in fresh) g.Arrived = DateTime.Now; // not on the very first scan: then all are new
+            // It looks by itself at every start and now and then in console mode, mostly for nothing: then nothing on screen
+            // is made again. Rescan always does, so a picture that didn't load gets another chance.
+            if (quiet && GameLibrary.Same(_games, games)) games = _games;
             else
             {
                 _games = games;
+                ShowRunning(); // on the new copy of the game being played
                 RebuildSourceBar();
                 ApplyFilter(keepSelection: true);
                 ConsoleGamesChanged();
@@ -194,19 +198,19 @@ public sealed partial class MainWindow : Window
             _ = FillArtAsync(askAgain: !quiet); // anything still missing, in the background (Rescan asks Steam afresh)
             // Each cover's colors read ahead, so a click finds them ready (only new pictures are read).
             _ = Palette.WarmAsync(games.Where(g => !g.Hidden).Select(g => g.CoverPath ?? g.HeroPath).OfType<string>().ToList());
+            LookAtLogos();
 
             if (errors.Count > 0 && quiet && _inConsole) { } // nobody asked, and nobody on the couch can do anything about it
             else if (errors.Count > 0)
                 ShowToast("Some launchers could not be scanned", string.Join("\n", errors.Select(Plain)), InfoBarSeverity.Warning);
             else if (!quiet)
             {
-                var took = DateTime.Now - started;
-                ShowToast($"Found {Game.Plural(games.Count, "game")}",
-                          took.TotalSeconds < 1 ? $"Scan took {took.TotalMilliseconds:0} ms"
-                                                : $"Scan took {Game.Plural((int)Math.Round(took.TotalSeconds), "second")}",
-                          InfoBarSeverity.Success);
+                // What you pressed it for is whether anything is new. The number is the one next to the covers: without hidden games.
+                fresh.RemoveAll(g => g.Hidden);
+                ShowToast(fresh.Count switch { 0 => "No new games", 1 => $"Found {fresh[0].Name}", _ => $"Found {fresh.Count} new games" },
+                          $"{Game.Plural(games.Count(g => !g.Hidden), "game")} in your library", InfoBarSeverity.Success);
             }
-            return (fresh, errors.Count);
+            return (fresh.Count, errors.Count);
         }
         finally
         {
@@ -238,7 +242,8 @@ public sealed partial class MainWindow : Window
 
     private void RebuildSourceBar()
     {
-        var sources = Shown.Select(g => g.Source).Distinct().Order().ToList();
+        // Games you added yourself come from no launcher: they go last, as Other.
+        var sources = Shown.Select(g => g.Source).Distinct().OrderBy(s => s == Game.AddedSource).ThenBy(s => s).ToList();
         if (!sources.Contains(_sourceFilter)) _sourceFilter = AllSources;
 
         // The same launchers as the bar has (every scan, hide and edit asks): the buttons stay, only the pick
@@ -264,12 +269,12 @@ public sealed partial class MainWindow : Window
             // leaves room for descenders capitals never have.
             var label = new TextBlock
             {
-                Text = source.ToUpper(System.Globalization.CultureInfo.CurrentCulture),
+                Text = Game.NameOf(source).ToUpper(System.Globalization.CultureInfo.CurrentCulture),
                 FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 80,
                 TextLineBounds = TextLineBounds.Tight, VerticalAlignment = VerticalAlignment.Center,
             };
             var item = new ListViewItem { Content = label, Tag = source };
-            AutomationProperties.SetName(item, source);
+            AutomationProperties.SetName(item, Game.NameOf(source));
             SourceBar.Items.Add(item);
             if (source == _sourceFilter) selected = item;
         }
@@ -386,11 +391,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Named, the action buttons are capsules (a little more room after the word than before the icon,
-    /// which reads as even); icon only, they are circles.</summary>
+    /// which reads as even); icon only, they are circles. Rescan and Settings always are: their icons say it.</summary>
     private void ShowActionNames(bool names)
     {
-        AddGameLabel.Visibility = RescanLabel.Visibility = UpdateLabel.Visibility = names ? Visibility.Visible : Visibility.Collapsed;
-        AddGameButton.Padding = RescanButton.Padding = UpdateButton.Padding = names ? new Thickness(14, 0, 15, 0) : new Thickness(0);
+        AddGameLabel.Visibility = ConsoleLabel.Visibility = UpdateLabel.Visibility = names ? Visibility.Visible : Visibility.Collapsed;
+        AddGameButton.Padding = ConsoleButton.Padding = UpdateButton.Padding = names ? new Thickness(14, 0, 15, 0) : new Thickness(0);
     }
 
     /// <summary>Text from outside (an exception, a scanner) without a closing period, like the launcher's own.</summary>
@@ -400,32 +405,46 @@ public sealed partial class MainWindow : Window
     {
         // Spaces alone search for nothing (and a Space that pressed the search circle lands here too).
         if (SearchBox.Text.Length > 0 && string.IsNullOrWhiteSpace(SearchBox.Text)) { SearchBox.Text = ""; return; }
-        ApplyFilter();
+        ApplyFilter(keepTiles: true);
         SearchTextChanged();
     }
 
-    /// <param name="keepSelection">Keep the picked game selected (by Id) if it is still shown,
-    /// e.g. when a background rescan finishes right after the user clicked a cover.</param>
-    private void ApplyFilter(bool keepSelection = false)
+    /// <summary>The games that match, the way quick launch finds them: "rdr2", "ff7" and "spiderman" work here too.</summary>
+    private static List<Game> Matching(IEnumerable<Game> games, string typed) => QuickSearch.Find(games, g => g.Name, typed);
+
+    /// <summary>The game played last, then your favorites, then the others: the same as console mode's row.</summary>
+    private static List<Game> FavoritesFirst(List<Game> games)
+    {
+        var last = games.Find(g => !g.Hidden && g.LastPlayed is not null);
+        return games.OrderBy(g => g == last ? 0 : g.Favorite && !g.Hidden ? 1 : 2).ToList(); // stable
+    }
+
+    /// <summary>The grid is getting other tiles: what it says about its selection meanwhile is no pick of yours.</summary>
+    private bool _swapping;
+
+    /// <param name="keepSelection">Keep the picked game selected (by Id) if it is still shown, and the page where it was
+    /// scrolled to, e.g. when a background rescan finishes right after the user clicked a cover.</param>
+    /// <param name="keepTiles">When the same games are to be shown in the same order (another letter typed), leave the
+    /// tiles alone. Not for a change to what is on them.</param>
+    private void ApplyFilter(bool keepSelection = false, bool keepTiles = false)
     {
         ResetTilt(); // tiles are about to be swapped under the mouse
         var keepId = keepSelection ? _selected?.Id : null;
         var q = SearchBox.Text.Trim();
-        var list = Shown;
-        if (_sourceFilter != AllSources) list = list.Where(g => g.Source == _sourceFilter);
-        if (q.Length > 0)
-        {
-            list = list.Where(g => g.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase))
-                       .OrderBy(g => g.Name.StartsWith(q, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1);
-        }
-        _visible = list.ToList();
-        GamesGrid.ItemsSource = new GameCollection(_visible);
+        var list = (_sourceFilter == AllSources ? Shown : Shown.Where(g => g.Source == _sourceFilter)).ToList();
+        list = q.Length > 0 ? Matching(list, q) : FavoritesFirst(list);
+        var same = keepTiles && list.SequenceEqual(_visible);
+        var scrolled = keepSelection ? _gridScroller?.VerticalOffset ?? 0 : 0;
+        _visible = list;
 
         // Searching: the first match is picked, so Enter plays it. At rest nothing is picked until
         // the user clicks a cover (the banner's Play covers the last-played game).
         var index = keepId is null ? -1 : _visible.FindIndex(g => g.Id == keepId);
         if (index < 0 && q.Length > 0 && _visible.Count > 0) index = 0;
+        _swapping = true;
+        if (!same) GamesGrid.ItemsSource = new GameCollection(_visible);
         GamesGrid.SelectedIndex = index;
+        _swapping = false;
         SetSelected(index >= 0 ? _visible[index] : null);
 
         // Hero only on the resting view: it is the most recently played game, if there is one (never a hidden one).
@@ -433,10 +452,22 @@ public sealed partial class MainWindow : Window
         ShowHero(q.Length == 0 && latest?.LastPlayed is not null ? latest : null);
 
         SectionTitle.Text = q.Length > 0 ? "Results"
-            : _sourceFilter == AllSources ? "All games" : _sourceFilter;
+            : _sourceFilter == AllSources ? "All games" : Game.NameOf(_sourceFilter);
         SectionCount.Text = _visible.Count.ToString();
         UpdateEmptyState();
+        if (!same && scrolled > 0) ScrollBackTo(scrolled);
     }
+
+    /// <summary>New tiles start at the top: back to where the page was, before any of it is drawn.</summary>
+    private void ScrollBackTo(double offset)
+    {
+        if (_gridScroller is null || GamesGrid.Visibility != Visibility.Visible) return;
+        GamesGrid.UpdateLayout(); // the new tiles' height first, or there is nothing to scroll yet
+        _gridScroller.ChangeView(null, Math.Min(offset, _gridScroller.ScrollableHeight), null, disableAnimation: true);
+    }
+
+    /// <summary>The empty page's button shows the games you hid, not the other launchers.</summary>
+    private bool _emptyShowsHidden;
 
     private void UpdateEmptyState()
     {
@@ -463,14 +494,20 @@ public sealed partial class MainWindow : Window
             EmptyRescan.Visibility = Visibility.Collapsed;
 
             // Filtered to one launcher? Say if other launchers have matches, with a way there.
-            var elsewhere = q.Length > 0 && _sourceFilter != AllSources
-                ? Shown.Count(g => g.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase))
-                : 0;
-            EmptyShowAll.Visibility = elsewhere > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var elsewhere = q.Length > 0 && _sourceFilter != AllSources ? Matching(Shown, q).Count : 0;
+            // Or if it is a game you hid, which is easily forgotten.
+            var hidden = q.Length > 0 && elsewhere == 0 && !_showHidden ? Matching(_games.Where(g => g.Hidden), q).Count : 0;
+            _emptyShowsHidden = hidden > 0;
+            EmptyShowAll.Visibility = elsewhere + hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (elsewhere > 0)
             {
                 EmptyShowAll.Content = $"Show {Game.Plural(elsewhere, "match", "matches")} in all launchers";
-                EmptyBody.Text = $"No {_sourceFilter} game has that name";
+                EmptyBody.Text = _sourceFilter == Game.AddedSource ? "No game you added has that name" : $"No {_sourceFilter} game has that name";
+            }
+            else if (hidden > 0)
+            {
+                EmptyShowAll.Content = "Show hidden games";
+                EmptyBody.Text = hidden == 1 ? "But a game you hid does" : $"But {hidden} games you hid do";
             }
             return;
         }
@@ -479,6 +516,7 @@ public sealed partial class MainWindow : Window
 
     private void EmptyShowAll_Click(object sender, RoutedEventArgs e)
     {
+        if (_emptyShowsHidden) _showHidden = true;
         _sourceFilter = AllSources;
         RebuildSourceBar();
         ApplyFilter();
@@ -491,31 +529,56 @@ public sealed partial class MainWindow : Window
         Hero.Visibility = game is null ? Visibility.Collapsed : Visibility.Visible;
         if (game is null) return;
 
-        HeroMeta.Text = game.LastPlayedText;
         HeroSource.Text = game.SourceLabel;
+        ShowHeroMeta(game);
         if (ReferenceEquals(game, _heroGame)) return; // same game: keep the decoded art, no flicker
         _heroGame = game;
+        TintHeroPlay(game);
 
         // No key art: use the game's own tile color, so the banner and its tile match.
         Hero.Background = game.HeroPath is null ? TilePalette.For(game.Id) : TilePalette.Loading;
         HeroArt.Visibility = game.HeroPath is null ? Visibility.Collapsed : Visibility.Visible;
-        HeroImage.Opacity = 0;
+        // A picture that was shown before is still there, decoded, and doesn't report that it opened: shown at once.
+        HeroImage.Opacity = Decoded(game.Hero) ? 1 : 0;
         HeroImage.Source = game.Hero;
+        FitHeroImage();
         if (game.HeroPath is { } heroPath)
         {
             SetHeroFill(LoadingFill);
             _ = TintHeroFillAsync(game, heroPath);
         }
 
-        HeroLogo.Opacity = 0;
-        HeroLogo.Source = game.Logo;
+        ShowHeroLogo(game);
         HeroLogo.Visibility = game.LogoPath is null ? Visibility.Collapsed : Visibility.Visible;
         HeroTitle.Text = game.CoverTitle;
         HeroTitle.Visibility = game.LogoPath is null ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(HeroPlay, $"Play {game.Name}");
     }
 
-    private void HeroArt_ImageOpened(object sender, RoutedEventArgs e) => ((UIElement)sender).Opacity = 1;
+    private void ShowHeroLogo(Game game)
+    {
+        HeroLogo.Opacity = Decoded(game.Logo) ? 1 : 0;
+        HeroLogo.Source = game.Logo;
+    }
+
+    private static bool Decoded(ImageSource? picture) => picture is Microsoft.UI.Xaml.Media.Imaging.BitmapImage { PixelWidth: > 0 };
+
+    private void HeroArt_ImageOpened(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, HeroImage)) FitHeroImage();
+        ((UIElement)sender).Opacity = 1;
+    }
+
+    /// <summary>
+    /// A banner is taller than there is room for. Taking the middle cut off heads, which are near the top in most of them:
+    /// a fifth of what doesn't fit goes off the top, and the rest off the bottom.
+    /// </summary>
+    private void FitHeroImage()
+    {
+        if (HeroImage.Source is not Microsoft.UI.Xaml.Media.Imaging.BitmapImage { PixelWidth: > 0 } art) return;
+        var tall = Math.Min(Hero.ActualWidth, HeroArtWidth) * art.PixelHeight / art.PixelWidth;
+        HeroImage.Margin = new Thickness(0, -Math.Round(Math.Max(0, tall - Hero.Height) * 0.2), 0, 0);
+    }
 
     /// <summary>The widest the banner art gets: about its width in the window's normal size.</summary>
     private const double HeroArtWidth = 1280;
@@ -552,7 +615,7 @@ public sealed partial class MainWindow : Window
         if (tile.Children[1] is StackPanel caption && caption.Children[1] is TextBlock label)
         {
             label.Text = game.Hidden ? "HIDDEN" : game.SourceLabel;
-            label.Visibility = game.Hidden || _sourceFilter == AllSources ? Visibility.Visible : Visibility.Collapsed;
+            label.Visibility = game.Hidden || (_sourceFilter == AllSources && label.Text.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
         }
         if (tile.Children[0] is Grid frame && frame.Children[0] is Grid cover)
             foreach (var child in cover.Children)
@@ -612,13 +675,22 @@ public sealed partial class MainWindow : Window
         ScrollEdge.Fill = brush;
     }
 
+    /// <summary>The page's edge left and right of the covers and the banner.</summary>
+    private const double GridSide = 20;
+
     private void FitTiles(double width)
     {
-        double room = width - GamesGrid.Padding.Left - GamesGrid.Padding.Right;
+        double room = width - 2 * GridSide;
         if (_tilePanel is null || room <= 0) return;
         int columns = Math.Max(1, (int)Math.Round(room / (TileCoverWidth + TileChrome)));
-        // Rounded down a hair, so the columns never add up to more than the room and wrap early.
-        double slot = Math.Floor(room / columns * 100) / 100;
+        // Whole pixels: on a fraction of one, a name was measured a hair narrower than it is drawn, so one that just fits on
+        // a line kept the room of two. The few pixels left over go to both sides, for the banner as well, so they stay in line.
+        var scale = Root.XamlRoot?.RasterizationScale ?? 1;
+        double slot = Math.Floor(room / columns * scale) / scale;
+        double spare = room - slot * columns, left = Math.Floor(spare / 2 * scale) / scale;
+        var pad = GamesGrid.Padding;
+        var (padLeft, padRight) = (GridSide + left, GridSide + Math.Max(0, spare - left - 0.02)); // a hair more room than the columns need
+        if (Math.Abs(pad.Left - padLeft) > 0.01 || Math.Abs(pad.Right - padRight) > 0.01) GamesGrid.Padding = new Thickness(padLeft, pad.Top, padRight, pad.Bottom);
         double cover = slot - TileChrome;
         _tilePanel.ItemWidth = slot;
         _tilePanel.ItemHeight = Math.Round(cover * 1.5) + TileChrome + TileCaption;
@@ -629,6 +701,7 @@ public sealed partial class MainWindow : Window
         // Only once the banner is wider than the art is there an edge to blend; below that the art fills
         // the banner exactly as before. Eases in over the first 160px so the edge never shows as a seam.
         HeroArtFade.Opacity = Math.Clamp((e.NewSize.Width - HeroArtWidth) / 160, 0, 1);
+        FitHeroImage();
     }
 
     // ---------- Banner fill: the art's own edge color ----------
@@ -740,10 +813,12 @@ public sealed partial class MainWindow : Window
             if (AppWindow.IsVisible)
             {
                 ShowToast($"Launching {game.Name}", note, InfoBarSeverity.Informational);
+                // The window goes out of the way, or the game covers it: what didn't work is said again once you are back.
+                SayWhenBack(game, turbo is { Begun.NoFolder: true, Note: { } t2 } ? t2 : null, fps);
                 if (WindowSettings.Current.MinimizeAfterLaunch && AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
             }
             SearchBox.Text = "";
-            ApplyFilter();
+            ApplyFilter(keepTiles: true);
             return null;
         }
         catch (Exception ex)
@@ -752,9 +827,23 @@ public sealed partial class MainWindow : Window
             App.Note($"could not launch {game.Id}: {ex.Message}");
             // Windows' own words ("The system cannot find the file specified"), without .NET's paths around them.
             var why = Plain(ex is System.ComponentModel.Win32Exception w ? new System.ComponentModel.Win32Exception(w.NativeErrorCode).Message : ex.Message);
-            if (!quick) ShowToast($"Could not launch {game.Name}", why, InfoBarSeverity.Error);
+            // What helps: the right program for a game you added, a fresh look for one a launcher moved or removed.
+            if (!quick && game.IsAdded) ShowToast($"Could not launch {game.Name}", why, InfoBarSeverity.Error, undo: () => _ = EditGameAsync(Latest(game)), action: "Edit");
+            else if (!quick) ShowToast($"Could not launch {game.Name}", why, InfoBarSeverity.Error, undo: () => _ = RescanAsync(quiet: false), action: "Rescan");
             return why;
         }
+    }
+
+    private Action? _sayWhenBack;
+
+    /// <summary>What to say about a game that was started, the next time the window comes to the front.</summary>
+    private void SayWhenBack(Game game, string? turbo, string? fps)
+    {
+        _sayWhenBack = null;
+        if ((turbo is null ? fps : fps is null ? turbo : $"{turbo}\n{fps}") is not { } text) return;
+        var ask = fps is not null && FrameRate.NeedsPermission;
+        _sayWhenBack = () => ShowToast(game.Name, text, InfoBarSeverity.Informational,
+                                       undo: ask ? () => _ = ShowFrameRateSettingsAsync() : null, action: "Settings");
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
@@ -774,6 +863,14 @@ public sealed partial class MainWindow : Window
         SearchBox.Text += args.Character;
         SearchBox.SelectionStart = SearchBox.Text.Length;
         args.Handled = true;
+    }
+
+    /// <summary>Down, from wherever you are at the start: into the covers, at the first one.</summary>
+    private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Handled || e.Key != VirtualKey.Down || _inConsole || _dialogOpen || _visible.Count == 0) return;
+        FocusGrid();
+        e.Handled = true;
     }
 
     /// <summary>Ctrl+F: the usual Windows way to search, though typing anywhere already does.</summary>
@@ -855,7 +952,7 @@ public sealed partial class MainWindow : Window
 
     private void GamesGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        SetSelected(GamesGrid.SelectedItem as Game);
+        if (!_swapping) SetSelected(GamesGrid.SelectedItem as Game);
     }
 
     /// <summary>Moves the Play button to the picked tile. Instant, never animated: arrows and typing move it too.</summary>
@@ -871,6 +968,11 @@ public sealed partial class MainWindow : Window
     private void FocusGrid()
     {
         if (GamesGrid.SelectedIndex < 0) GamesGrid.SelectedIndex = 0;
+        if (GamesGrid.ContainerFromIndex(GamesGrid.SelectedIndex) is null)
+        {
+            GamesGrid.ScrollIntoView(GamesGrid.SelectedItem); // it was scrolled away
+            GamesGrid.UpdateLayout();
+        }
         if (GamesGrid.ContainerFromIndex(GamesGrid.SelectedIndex) is GridViewItem item)
             item.Focus(FocusState.Keyboard);
     }
@@ -939,7 +1041,7 @@ public sealed partial class MainWindow : Window
         ToastAction.Visibility = undo is null ? Visibility.Collapsed : Visibility.Visible;
         ToastAction.Content = action;
         ToolTipService.SetToolTip(ToastAction, action == "Undo" ? "Undo (Ctrl+Z)" : null);
-        _toastLife = TimeSpan.FromMilliseconds(undo is null ? 4000 : 7000);
+        _toastLife = TimeSpan.FromMilliseconds(undo is null && message is not { Length: > 60 } ? 4000 : 7000); // time to press it, or to read it
 
         _toastShown = true;
         _toastGeneration++;

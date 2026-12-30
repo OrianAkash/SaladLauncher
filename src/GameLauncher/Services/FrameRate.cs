@@ -168,6 +168,9 @@ public static unsafe partial class FrameRate
         }
     }
 
+    /// <summary>Windows hasn't been asked for what it needs, or said no: its settings can ask.</summary>
+    public static bool NeedsPermission => !HasAccess() && !Settings.SignOutPending;
+
     /// <summary>What the launch toast says about the counter, or null when there's nothing to say: it's off (or off for
     /// this game), or it's ready and will show once the game draws.</summary>
     private static string? Blocked(Game game, out string? folder)

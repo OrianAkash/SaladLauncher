@@ -27,6 +27,22 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
         }
     }
 
+    private bool _isRunning, _favorite;
+    private static readonly System.ComponentModel.PropertyChangedEventArgs IsRunningChanged = new(nameof(IsRunning)), FavoriteChanged = new(nameof(Favorite));
+
+    /// <summary>It is being played right now (MainWindow.Running.cs): its cover has a small play mark.</summary>
+    [JsonIgnore]
+    public bool IsRunning
+    {
+        get => _isRunning;
+        set
+        {
+            if (_isRunning == value) return;
+            _isRunning = value;
+            PropertyChanged?.Invoke(this, IsRunningChanged);
+        }
+    }
+
     // Text made from the name or launcher, read again every time a tile shows the game: made once, and again
     // only when the name or launcher changes (an edit, a rescan).
     private string? _playLabel, _playLabelOf, _sourceLabel, _sourceLabelOf, _coverTitle, _coverTitleOf;
@@ -41,14 +57,18 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
         }
     }
 
-    /// <summary>The launcher as a Label (capitals), under covers and on the banner.</summary>
+    /// <summary>What a launcher is called on a filter: games you added yourself come from no launcher.</summary>
+    public static string NameOf(string source) => source == AddedSource ? "Other" : source;
+
+    /// <summary>The launcher as a Label (capitals), under covers and on the banner. Empty for a game you added yourself:
+    /// "ADDED" would read like a store.</summary>
     [JsonIgnore]
     public string SourceLabel
     {
         get
         {
             if (!ReferenceEquals(_sourceLabelOf, Source))
-                (_sourceLabelOf, _sourceLabel) = (Source, Source.ToUpper(System.Globalization.CultureInfo.CurrentCulture));
+                (_sourceLabelOf, _sourceLabel) = (Source, IsAdded ? "" : Source.ToUpper(System.Globalization.CultureInfo.CurrentCulture));
             return _sourceLabel!;
         }
     }
@@ -71,9 +91,24 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public string? LogoPath { get; set; }
     public DateTime? LastPlayed { get; set; }
     public bool Hidden { get; set; }
-    /// <summary>Always in console mode's home row, right after the game played last.</summary>
+    /// <summary>Right after the game played last, here and in console mode's home row, with a star on its cover.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Favorite { get; set; }
+    public bool Favorite
+    {
+        get => _favorite;
+        set
+        {
+            if (_favorite == value) return;
+            _favorite = value;
+            PropertyChanged?.Invoke(this, FavoriteChanged);
+        }
+    }
+    /// <summary>When it joined a library that was there already. Null for the games of the very first scan.</summary>
+    public DateTime? Arrived { get; set; }
+
+    /// <summary>Installed lately and not played since: console mode shows it near the front of its row, marked NEW.</summary>
+    [JsonIgnore]
+    public bool IsNew => Arrived is { } since && DateTime.Now - since < TimeSpan.FromDays(14) && !(LastPlayed > since);
 
     /// <summary>Source shown for games the user added themselves (like Steam's "non-Steam game").</summary>
     public const string AddedSource = "Added";
@@ -115,7 +150,8 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     public void TakeEdits(Game previous)
     {
         if (IsAdded) return; // no scan makes a new copy of it: everything on it is yours already
-        (Favorite, UseTurbo, ShowFps, UserArguments) = (previous.Favorite, previous.UseTurbo, previous.ShowFps, previous.UserArguments);
+        (Favorite, Arrived) = (previous.Favorite, previous.Arrived);
+        (UseTurbo, ShowFps, UserArguments) = (previous.UseTurbo, previous.ShowFps, previous.UserArguments);
         (UserName, UserCover, UserBanner) = (previous.UserName, previous.UserCover, previous.UserBanner);
         Name = UserName ?? ScannedName ?? Name;
         // This is a fresh scan (RememberScanned), so the launcher's own pictures are the Scanned ones.
@@ -134,6 +170,13 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
         foreach (var args in ArtProperties) changed(this, args);
     }
 
+    /// <summary>Its logo is drawn differently from now on (Services/LogoLook.cs).</summary>
+    public void LogoChanged()
+    {
+        _logo = null;
+        PropertyChanged?.Invoke(this, ArtProperties[1]);
+    }
+
     private static readonly System.ComponentModel.PropertyChangedEventArgs[] ArtProperties =
         [new(nameof(Cover)), new(nameof(TileLogo)), new(nameof(TileBrush)), new(nameof(ShowsNameOnTile)), new(nameof(TileDimVisibility)),
          new(nameof(Thumb))];
@@ -149,7 +192,7 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
     [JsonIgnore]
     public ImageSource? Cover => _cover ??= CoverPath is not null ? Load(CoverPath, 320) : Load(HeroPath, 1200);
     [JsonIgnore] public ImageSource? Hero => _hero ??= Load(HeroPath, 1920);
-    [JsonIgnore] public ImageSource? Logo => _logo ??= Load(LogoPath, 800);
+    [JsonIgnore] public ImageSource? Logo => _logo ??= Load(Services.LogoLook.For(LogoPath), 800);
     /// <summary>The cover at the size of a row in quick launch (or the middle of the wide art), so opening that never
     /// has to read a full size cover.</summary>
     [JsonIgnore]
@@ -213,6 +256,10 @@ public sealed partial class Game : System.ComponentModel.INotifyPropertyChanged
             return t.Year == DateTime.Now.Year ? $"Played {t:d MMMM}" : $"Played {t:d MMMM yyyy}";
         }
     }
+
+    /// <summary>"Played 2 days ago, 128 hours in total": the second part once it is known.</summary>
+    public static string PlayedLine(string when, string? hours) =>
+        hours is null ? when : when.Length == 0 ? $"{hours} in total" : $"{when}, {hours} in total";
 
     /// <summary>"1 game", "20 games". Pass the plural for irregular words ("match", "matches").</summary>
     public static string Plural(int n, string one, string? many = null) =>

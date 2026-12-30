@@ -65,6 +65,7 @@ public sealed partial class MainWindow
         }
         e.Cancel = true;
         await LeaveConsoleAsync(); // comes back as the desktop window
+        SavePlace();
         AppWindow.Hide();
         App.Note("window closed to the tray");
         if (QuickLaunch.Settings.ToldAboutTray) return;
@@ -81,7 +82,11 @@ public sealed partial class MainWindow
         console |= !AppWindow.IsVisible && PcControls.Settings.StartInConsole;
         _quick?.Close(giveBack: false);
         if (console && !AppWindow.IsVisible && Root.IsLoaded) EnterConsole(); // before it shows, or the desktop page flashes by first
-        if (!AppWindow.IsVisible) AppWindow.Show(true);
+        if (!AppWindow.IsVisible)
+        {
+            AppWindow.Show(true);
+            MaximizeAsLeft(); // started in the tray: this is its first time on screen
+        }
         if (IsMinimized && AppWindow.Presenter is OverlappedPresenter p) p.Restore(true);
         Activate();
         Native.BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
@@ -108,6 +113,7 @@ public sealed partial class MainWindow
     {
         if (_tray is null) return;
         _quitting = true;
+        SavePlace();
         _tray.Dispose();
         _tray = null;
         _quick?.CloseForGood(); // or the launcher would run on without a window

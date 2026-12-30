@@ -4,7 +4,7 @@ namespace GameLauncher;
 
 public partial class App : Application
 {
-    private Window? _window;
+    private MainWindow? _window;
 
     /// <summary>
     /// Where the library, settings and art are kept. Tests set GAMELAUNCHER_DATA to a folder of their own, so a launcher
@@ -29,7 +29,7 @@ public partial class App : Application
         try
         {
             _window = new MainWindow();
-            if (!StartsInTray) _window.Activate();
+            if (!StartsInTray) _window.Open();
         }
         catch (Exception ex)
         {

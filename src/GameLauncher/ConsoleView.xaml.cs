@@ -274,6 +274,12 @@ public sealed partial class ConsoleView : UserControl
         AchievementsSoon(1500);
     }
 
+    /// <summary>Some logos are drawn differently from now on (Services/LogoLook.cs): the one on screen with them.</summary>
+    internal void LogosChanged()
+    {
+        if (Visibility == Visibility.Visible && !_small && FocusedShelfGame is { LogoPath: not null } game) InfoLogo.Source = game.Logo;
+    }
+
     /// <summary>The design canvas is 1080 tall and as wide as the screen's shape, so the Viewbox fills the screen exactly.</summary>
     private void FitDesign()
     {

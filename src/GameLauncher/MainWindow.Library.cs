@@ -145,6 +145,7 @@ public sealed partial class MainWindow
 
         if (isNew)
         {
+            game.Arrived = DateTime.Now;
             _games.Add(game);
             _sourceFilter = AllSources; // make sure the new game is on screen
         }

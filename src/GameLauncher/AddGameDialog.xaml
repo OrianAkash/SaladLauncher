@@ -53,7 +53,8 @@
                        Style="{StaticResource BodyText}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <TextBox x:Name="StartMenuFilter" Grid.Row="4" PlaceholderText="Filter"
-                     TextChanged="StartMenuFilter_TextChanged" AutomationProperties.Name="Filter Start menu programs" />
+                     TextChanged="StartMenuFilter_TextChanged" KeyDown="StartMenuFilter_KeyDown"
+                     AutomationProperties.Name="Filter Start menu programs" />
             <ListView x:Name="StartMenuList" Grid.Row="5" Height="222" SelectionMode="Single" CornerRadius="6"
                       BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                       Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
@@ -68,7 +69,7 @@
                 <!-- Steam games with a close name show up as you type (typos forgiven): picking one fixes the
                      spelling and links that game's pictures. -->
                 <AutoSuggestBox x:Name="NameBox" TextChanged="NameBox_TextChanged" SuggestionChosen="NameBox_SuggestionChosen"
-                                QuerySubmitted="NameBox_QuerySubmitted" AutomationProperties.Name="Name">
+                                QuerySubmitted="NameBox_QuerySubmitted" PreviewKeyDown="NameBox_PreviewKeyDown" AutomationProperties.Name="Name">
                     <AutoSuggestBox.TextBoxStyle>
                         <!-- Game names aren't dictionary words: no red underlines -->
                         <Style TargetType="TextBox" BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}">

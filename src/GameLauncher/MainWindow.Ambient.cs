@@ -164,8 +164,7 @@ public sealed partial class MainWindow
     private Storyboard? _playTint;
 
     /// <summary>
-    /// Recolors both Play buttons (the banner's and the picked tile's) to go with the game in the glass, or back
-    /// to Windows' accent (null). Blends over <paramref name="ms"/>, at once with Windows animations off. Contrast
+    /// Recolors the picked tile's Play button and its ring to go with the game in the glass, or back to Windows' accent (null). Blends over <paramref name="ms"/>, at once with Windows animations off. Contrast
     /// themes keep their own colors: these brushes are only in the normal theme.
     /// </summary>
     private void TintPlay(uint? main, int ms)
@@ -200,6 +199,24 @@ public sealed partial class MainWindow
         }
         _playTint = board;
         board.Begin();
+    }
+
+    private SolidColorBrush[]? _heroBrushes; // the banner's Play: fill, hover, pressed, label
+
+    /// <summary>The banner's Play is about the banner's game, so it has that game's color all the time, whichever cover is
+    /// picked. A neutral light one until the color is known (the first time only), or when there is none.</summary>
+    private async void TintHeroPlay(Game game)
+    {
+        var source = game.CoverPath ?? game.HeroPath;
+        var colors = source is null ? TilePalette.Colors(game.Id) : await Palette.ForAsync(source);
+        if (!ReferenceEquals(game, _heroGame)) return; // another game took the banner meanwhile
+        if (_heroBrushes is null)
+        {
+            if (HeroPlay.Resources.ThemeDictionaries["Default"] is not ResourceDictionary normal) return;
+            _heroBrushes = [.. new[] { "HeroFill", "HeroFillHover", "HeroFillPressed", "HeroText" }.Select(k => (SolidColorBrush)normal[k])];
+        }
+        var set = PlayColor.For(colors?[0] ?? 0xFFE6E8EB);
+        (_heroBrushes[0].Color, _heroBrushes[1].Color, _heroBrushes[2].Color, _heroBrushes[3].Color) = (set.Fill, set.Hover, set.Pressed, set.Text);
     }
 
     private void RemoveWash(Wash wash)

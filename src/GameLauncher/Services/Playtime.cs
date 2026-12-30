@@ -34,6 +34,15 @@ public static class Playtime
         public ulong From;
     }
 
+    /// <summary>A game's program showed up, or is gone. Not on the window's thread.</summary>
+    public static event Action? PlayingChanged;
+
+    /// <summary>The ids of the games being played now.</summary>
+    public static HashSet<string> Playing()
+    {
+        lock (Gate) return [.. Following.Where(f => f.From != 0).Select(f => f.Id)];
+    }
+
     // ---------- Following a game ----------
 
     /// <summary>A game was just started: its time counts from when its program shows up.</summary>
@@ -77,6 +86,7 @@ public static class Playtime
                 LetGo(other);
             Following.Add(game);
         }
+        if (playing) Task.Run(() => PlayingChanged?.Invoke());
         _ = Task.Run(() => FollowAsync(game, playing));
     }
 
@@ -152,6 +162,7 @@ public static class Playtime
         var now = Native.AwakeTime();
         if (!Records().TryGetValue(game.Id, out var record)) Records()[game.Id] = record = new PlayRecord();
         if (game.From != 0 && now > game.From) record.Seconds += (now - game.From) / (double)TimeSpan.TicksPerSecond;
+        if (running != (game.From != 0)) Task.Run(() => PlayingChanged?.Invoke());
         game.From = running ? now : 0;
         (record.RunningOn, record.RunningAt) = (running ? DateTime.UtcNow : null, running ? now : 0);
     }

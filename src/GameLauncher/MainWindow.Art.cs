@@ -84,5 +84,33 @@ public sealed partial class MainWindow
         }
         ConsoleGamesChanged();
         SaveLibrary();
+        LookAtLogos(); // a logo that just arrived may need the same care
+    }
+
+    private bool _lookingAtLogos;
+
+    /// <summary>Logos that can't be read or have empty borders get a better copy, once each, in the background
+    /// (Services/LogoLook.cs). The banner swaps its logo when it is one of them.</summary>
+    private async void LookAtLogos()
+    {
+        if (_lookingAtLogos) return;
+        _lookingAtLogos = true;
+        try
+        {
+            while (true)
+            {
+                var paths = _games.Select(g => g.LogoPath).OfType<string>().Distinct().ToList();
+                var changed = await LogoLook.WarmAsync(paths);
+                if (changed.Count > 0)
+                {
+                    App.Note($"logos: {changed.Count} drawn differently");
+                    foreach (var game in _games.Where(g => g.LogoPath is { } logo && changed.Contains(logo))) game.LogoChanged();
+                    if (_heroGame is { LogoPath: { } shown } hero && changed.Contains(shown)) ShowHeroLogo(hero);
+                    if (_inConsole) _console?.LogosChanged();
+                }
+                if (_games.All(g => g.LogoPath is null || paths.Contains(g.LogoPath))) return; // none came meanwhile
+            }
+        }
+        finally { _lookingAtLogos = false; }
     }
 }

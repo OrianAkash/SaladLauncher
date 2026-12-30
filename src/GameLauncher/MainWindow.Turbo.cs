@@ -252,7 +252,9 @@ public sealed partial class MainWindow
 
     /// <summary>FPS counter settings (FrameRateDialog). Its screen picture shows the "Jump back in" game's banner,
     /// already decoded for the banner.</summary>
-    private async void FrameRateSettings_Click(object sender, RoutedEventArgs e)
+    private async void FrameRateSettings_Click(object sender, RoutedEventArgs e) => await ShowFrameRateSettingsAsync();
+
+    private async Task ShowFrameRateSettingsAsync()
     {
         if (_dialogOpen) return;
         _dialogOpen = true;

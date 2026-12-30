@@ -39,6 +39,7 @@ public sealed partial class MainWindow
     {
         Latest(game).Favorite = favorite;
         SaveLibrary();
+        if (!_inConsole) ApplyFilter(keepSelection: true, keepTiles: true); // to its new place
         ConsoleGamesChanged();
     }
 
@@ -87,6 +88,6 @@ public sealed partial class MainWindow
         var on = !g.Favorite;
         SetFavorite(g, on);
         ShowToast(on ? $"{g.Name} is a favorite" : $"{g.Name} is no longer a favorite",
-                  on ? "It is always on the home screen in console mode" : null, InfoBarSeverity.Success);
+                  on ? "Favorites come right after the game you played last" : null, InfoBarSeverity.Success);
     }
 }

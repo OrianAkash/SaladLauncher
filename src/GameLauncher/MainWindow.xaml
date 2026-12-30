@@ -22,9 +22,10 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
                     <SolidColorBrush x:Key="ContrastWindowFill" Color="Transparent" />
-                    <!-- Play: Windows' accent until a game is picked, then a light shade of that game's main color with
-                         a deep shade of it for the label, and the picked tile's ring in the same light shade (Services/PlayColor.cs, set in MainWindow.Ambient.cs as the
-                         glass takes the game's colors). Only the two Play buttons use the accent button style here. -->
+                    <!-- Play on the picked tile: a light shade of that game's main color with a deep shade of it for the label,
+                         and the tile's ring in the same light shade (Services/PlayColor.cs, set in MainWindow.Ambient.cs as the
+                         glass takes the game's colors). The banner's Play has colors of its own (HeroPlay). Only the two Play
+                         buttons use the accent button style here. -->
                     <SolidColorBrush x:Key="PlayFill" Color="{ThemeResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="PlayFillHover" Color="{ThemeResource SystemAccentColorLight3}" />
                     <SolidColorBrush x:Key="PlayFillPressed" Color="{ThemeResource SystemAccentColorLight1}" />
@@ -504,29 +505,30 @@
                         <TextBlock x:Name="AddGameLabel" Text="Add game" TextLineBounds="Tight" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
+                <!-- Console mode: full screen, for a controller and a couch (ConsoleView). Also F11, or Menu on a controller.
+                     It has the word and Rescan doesn't: a screen could mean anything, and Rescan is rarely needed. -->
+                <Button x:Name="ConsoleButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="14,0,15,0"
+                        CornerRadius="17" Click="ConsoleButton_Click" ToolTipService.ToolTip="Console mode (F11)"
+                        AutomationProperties.Name="Console mode">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE7F4;" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ConsoleLabel" Text="Console" TextLineBounds="Tight" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <!-- While a scan runs the icon turns into a spinner, in the same spot and size, so nothing
                      around it moves. -->
-                <Button x:Name="RescanButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="14,0,15,0"
+                <Button x:Name="RescanButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
                         CornerRadius="17" Click="RescanButton_Click" ToolTipService.ToolTip="Look for newly installed games (F5)"
                         AutomationProperties.Name="Rescan">
                     <Button.KeyboardAccelerators>
                         <KeyboardAccelerator Key="F5" />
                     </Button.KeyboardAccelerators>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Grid Width="14" Height="14" VerticalAlignment="Center">
-                            <FontIcon x:Name="RescanIcon" Glyph="&#xE72C;" FontSize="14" />
-                            <ProgressRing x:Name="ScanRing" Width="14" Height="14" MinWidth="0" MinHeight="0"
-                                          IsActive="False" Visibility="Collapsed"
-                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Grid>
-                        <TextBlock x:Name="RescanLabel" Text="Rescan" TextLineBounds="Tight" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <!-- Console mode: full screen, for a controller and a couch (ConsoleView). Also F11, or Menu on a controller. -->
-                <Button x:Name="ConsoleButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
-                        CornerRadius="17" Click="ConsoleButton_Click" ToolTipService.ToolTip="Console mode (F11)"
-                        AutomationProperties.Name="Console mode">
-                    <FontIcon Glyph="&#xE7F4;" FontSize="14" />
+                    <Grid Width="14" Height="14">
+                        <FontIcon x:Name="RescanIcon" Glyph="&#xE72C;" FontSize="14" />
+                        <ProgressRing x:Name="ScanRing" Width="14" Height="14" MinWidth="0" MinHeight="0"
+                                      IsActive="False" Visibility="Collapsed"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
                 </Button>
                 <Button x:Name="SettingsButton" Style="{StaticResource SubtleButtonStyle}" MinHeight="34" MinWidth="34" Padding="0"
                         CornerRadius="17" ToolTipService.ToolTip="Settings" AutomationProperties.Name="Settings">
@@ -564,7 +566,8 @@
                              shows more banner, not a bigger, more cropped picture. It sits on the right and its
                              left edge dissolves into the banner's own dark fill once there is room beside it. -->
                         <Grid x:Name="HeroArt" HorizontalAlignment="Right">
-                            <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <!-- Which part of its height shows: FitHeroImage -->
+                            <Image x:Name="HeroImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Top"
                                    Opacity="0" ImageOpened="HeroArt_ImageOpened" />
                             <Rectangle x:Name="HeroArtFade" Opacity="0" IsHitTestVisible="False">
                                 <Rectangle.Fill>
@@ -619,11 +622,40 @@
                             <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,22,0,0">
                                 <Button x:Name="HeroPlay" Style="{StaticResource AccentButtonStyle}" Padding="20,8,24,9"
                                         CornerRadius="8" Click="HeroPlay_Click">
+                                    <!-- The banner's own game's color, whichever cover is picked (TintHeroPlay) -->
+                                    <Button.Resources>
+                                        <ResourceDictionary>
+                                            <ResourceDictionary.ThemeDictionaries>
+                                                <ResourceDictionary x:Key="Default">
+                                                    <SolidColorBrush x:Key="HeroFill" Color="#FFE6E8EB" />
+                                                    <SolidColorBrush x:Key="HeroFillHover" Color="#FFF4F6F8" />
+                                                    <SolidColorBrush x:Key="HeroFillPressed" Color="#FFCFD2D6" />
+                                                    <SolidColorBrush x:Key="HeroText" Color="#FF15171A" />
+                                                    <StaticResource x:Key="AccentButtonBackground" ResourceKey="HeroFill" />
+                                                    <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="HeroFillHover" />
+                                                    <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="HeroFillPressed" />
+                                                    <StaticResource x:Key="AccentButtonForeground" ResourceKey="HeroText" />
+                                                    <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="HeroText" />
+                                                    <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="HeroText" />
+                                                </ResourceDictionary>
+                                                <!-- A contrast theme's own, the same as Windows' accent buttons there -->
+                                                <ResourceDictionary x:Key="HighContrast">
+                                                    <StaticResource x:Key="AccentButtonBackground" ResourceKey="SystemControlHighlightAccentBrush" />
+                                                    <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="SystemControlForegroundAccentBrush" />
+                                                    <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="SystemControlBackgroundBaseMediumLowBrush" />
+                                                    <StaticResource x:Key="AccentButtonForeground" ResourceKey="SystemControlHighlightAltAccentBrush" />
+                                                    <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="SystemControlBackgroundChromeWhiteBrush" />
+                                                    <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="SystemControlHighlightBaseHighBrush" />
+                                                </ResourceDictionary>
+                                            </ResourceDictionary.ThemeDictionaries>
+                                        </ResourceDictionary>
+                                    </Button.Resources>
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <FontIcon Glyph="&#xF5B0;" FontSize="13" />
                                         <TextBlock Text="Play" Style="{StaticResource NameText}" />
                                     </StackPanel>
                                 </Button>
+                                <!-- "Played 2 days ago, 128 hours in total", or "Playing now" -->
                                 <TextBlock x:Name="HeroMeta" VerticalAlignment="Center" Foreground="White" Opacity="0.85" />
                                 <TextBlock x:Name="HeroSource" VerticalAlignment="Center" Style="{StaticResource LabelText}"
                                            Foreground="White" Opacity="0.7" />
@@ -690,6 +722,15 @@
                             <Border BorderThickness="1" CornerRadius="8" BorderBrush="{ThemeResource Hairline}" />
                             <!-- A hidden game shown by "Show hidden games": veiled, under the Play button. -->
                             <Rectangle Tag="veil" Fill="#A6101114" Visibility="Collapsed" IsHitTestVisible="False" />
+                            <!-- A favorite's star and the play mark of the game being played: made only on the tiles that have them. -->
+                            <Border x:Name="FavoriteOnTile" x:Load="{x:Bind Favorite, Mode=OneWay}" Width="24" Height="24" CornerRadius="12"
+                                    Background="#A6101114" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" IsHitTestVisible="False">
+                                <FontIcon Glyph="&#xE735;" FontSize="11" Foreground="White" />
+                            </Border>
+                            <Border x:Name="RunningOnTile" x:Load="{x:Bind IsRunning, Mode=OneWay}" Width="24" Height="24" CornerRadius="12"
+                                    Background="#F2FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" IsHitTestVisible="False">
+                                <FontIcon Glyph="&#xF5B0;" FontSize="10" Foreground="#FF101114" />
+                            </Border>
                             <!-- Clicking a cover only selects it; this button is what starts the game.
                                  Appears instantly: selection is often moved by the keyboard. Only the picked tile
                                  has one: it and its fade are made when the tile is picked (x:Load), not on every tile. -->

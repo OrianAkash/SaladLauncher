@@ -567,7 +567,7 @@ public static partial class ArtLibrary
     }
 
     /// <summary>BGRA, premultiplied alpha.</summary>
-    private static async Task<byte[]> PixelsAsync(BitmapDecoder decoder, uint w, uint h)
+    internal static async Task<byte[]> PixelsAsync(BitmapDecoder decoder, uint w, uint h)
     {
         var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
             new BitmapTransform { ScaledWidth = w, ScaledHeight = h, InterpolationMode = BitmapInterpolationMode.Fant },
@@ -724,12 +724,12 @@ public static partial class ArtLibrary
             }
     }
 
-    private static async Task SavePngAsync(string path, byte[] px, int w, int h)
+    internal static async Task SavePngAsync(string path, byte[] px, int w, int h, BitmapAlphaMode alpha = BitmapAlphaMode.Ignore)
     {
         using var stream = await FileRandomAccessStream.OpenAsync(path, FileAccessMode.ReadWrite,
             StorageOpenOptions.None, FileOpenDisposition.CreateAlways);
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)w, (uint)h, 96, 96, px);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, alpha, (uint)w, (uint)h, 96, 96, px);
         await encoder.FlushAsync();
     }
 
