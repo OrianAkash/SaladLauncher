@@ -187,11 +187,11 @@ public sealed partial class ConsoleView
         if (game.Favorite) tile.Children.Add(CornerMark("\uE735", 24, 6));
         if (game.IsNew) tile.Children.Add(new Border
         {
-            Height = 22, Margin = new Thickness(6), Padding = new Thickness(8, 0, 7, 0), CornerRadius = new CornerRadius(11), Background = White,
+            Height = 24, Margin = new Thickness(6), Padding = new Thickness(9, 0, 8, 0), CornerRadius = new CornerRadius(12), Background = White,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false,
             Child = new TextBlock
             {
-                Text = "NEW", FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, CharacterSpacing = 60, Foreground = Ink,
+                Text = "NEW", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.Bold, CharacterSpacing = 60, Foreground = Ink,
                 TextLineBounds = TextLineBounds.Tight, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
             },
         });
@@ -223,7 +223,7 @@ public sealed partial class ConsoleView
         inside.Children.Add(new FontIcon { Glyph = "", FontSize = 30, Foreground = White, IsTextScaleFactorEnabled = false });
         inside.Children.Add(new TextBlock
         {
-            Text = "LIBRARY", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 60,
+            Text = "LIBRARY", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 60,
             Foreground = White, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Center, IsTextScaleFactorEnabled = false,
         });
         tile.Children.Add(inside);

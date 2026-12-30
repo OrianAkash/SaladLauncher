@@ -4,6 +4,41 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- One settings page behind the gear, for the window, quick launch, Turbo, the FPS counter and console mode. **When Windows starts** is now one choice: nothing, wait in the tray, or console mode. It is the same one in console mode's settings, so the two can't undo each other any more.
+- Search finds games in the window and in console mode the way quick launch does: "rdr2", "ff7" and "spiderman" work. A game you hid is offered when nothing else matches.
+- Newly installed games show up on console mode's home screen, second in the row and marked NEW, until you play them or two weeks pass.
+- The game that is open has a play mark on its cover, and the banner says Playing now.
+- Favorites have a star on the desktop too, and come right after the game you played last. Right-click a game to add it.
+- The total time played is next to when you last played, in the banner and on console mode's home screen.
+- The window opens where you left it, at the size you gave it.
+- Console mode: the Turbo switch in the top bar can be flipped with the controller, **A** on Volume mutes, and down from Play opens the game's page.
+
+### Changed
+
+- Console mode's text is larger, so menus, settings and achievements read from the couch.
+- Console mode's covers fade back after five seconds without a press, so they don't cover the picture. The cover you passed stays faintly at the edge, and **B** goes back to the first game.
+- Console mode's library remembers where you were, names the game you are on, keeps its row in the middle of the screen and opens with all covers there. Home and Library fade over.
+- The quick menu goes round from top to bottom, so Power is one press away, and the question before Sleep starts on Sleep.
+- The idle screen also comes over an open menu, a question or the keyboard.
+- Logos made for a white page are drawn in white, and logos with empty borders are as large as the others and line up with Play.
+- The banner shows more of the top of its picture, so heads aren't cut off, and keeps its own game's color on Play.
+- Games you added no longer say ADDED under their cover. Their filter is called Other and comes last.
+- In the top bar Console has its name and Rescan is an icon. Rescan says which games are new.
+- **Add game** starts on the list of programs, the round button after Play in console mode says More, and the sound list leaves out Steam's two devices for streaming.
+
+### Fixed
+
+- Going from one launcher's games back to All no longer shows the banner without its picture and logo for a moment.
+- Typing in the search field no longer makes the covers and the background blink.
+- Hiding a game or a rescan keeps your place in the list instead of going back to the top.
+- Messages about a game you started, such as a missing permission for the FPS counter, wait until you are back instead of going away with the window. A game that could not start offers Edit and Rescan.
+- **Esc** in Edit game closes it instead of emptying the name.
+- Down goes to the first cover even when none is picked.
+- Console mode: moving quickly along the row no longer flashes dark, the Library tile no longer turns the screen black, and covers always settle next to the highlight.
+- Console mode: the clock, the round buttons and the Library tile can be read on bright pictures.
+
 ## [1.11.0] - 2026-12-30
 
 ### Added
