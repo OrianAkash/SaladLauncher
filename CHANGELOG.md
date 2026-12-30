@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-30
+
 ### Added
 
 - Turbo closes the game launchers your game doesn't need, and starts them again when the game closes, back in the tray. The launcher your game runs through stays open, and so does one that is downloading or updating, or that has a game running. It is on by itself while Turbo is on. **Other game launchers** in Turbo settings turns it off.
@@ -186,7 +188,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.7.0...v1.7.1
