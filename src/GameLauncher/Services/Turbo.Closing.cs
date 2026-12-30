@@ -49,15 +49,7 @@ public static partial class Turbo
     private static bool MayQuit(string path, HashSet<string> tray)
     {
         var name = Path.GetFileNameWithoutExtension(path);
-        return tray.Contains(path) && MayClose(path) && !Hosts.Contains(name) && !Browsers.Contains(name)
-               && !DriverPlaces.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>Apps that run without a window, with an icon next to the clock.</summary>
-    private static IEnumerable<string> AppsInTray()
-    {
-        var tray = TrayApps.Known();
-        return Programs().Where(p => MayQuit(p.Path, tray) && Native.MayEnd(p.Pid)).Select(p => p.Path);
+        return tray.Contains(path) && MayClose(path) && !Hosts.Contains(name) && !Browsers.Contains(name);
     }
 
     // ---------- Launchers ----------
@@ -198,7 +190,15 @@ public static partial class Turbo
     /// <summary>Closes the picked apps, and notes the ones that closed so they come back.</summary>
     private static async Task CloseAppsAsync()
     {
-        var picked = new HashSet<string>(Settings.Apps.Where(MayClose), StringComparer.OrdinalIgnoreCase);
+        var picked = new HashSet<string>(Settings.Apps.Where(a => !StoreApps.IsId(a) && MayClose(a)), StringComparer.OrdinalIgnoreCase);
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // of the ones from the Store, by the file they run from now
+        if (Settings.Apps.Exists(StoreApps.IsId))
+            foreach (var (pid, path) in Programs().Where(p => StoreApps.IsStoreApp(p.Path) && MayClose(p.Path)))
+                if (StoreApps.IdOf(pid, path) is { } id && Settings.Apps.Contains(id, StringComparer.OrdinalIgnoreCase))
+                {
+                    picked.Add(path);
+                    ids[path] = id;
+                }
         if (picked.Count == 0) return;
         var tray = TrayApps.Known();
         var programs = Programs().Where(p => picked.Contains(p.Path)).ToList();
@@ -209,7 +209,7 @@ public static partial class Turbo
         if (apps.Count == 0) { Log("closed: none of the picked apps is open"); return; }
 
         // The ones that are only in the tray are written down first. The others are once they closed: they may ask to stay.
-        var back = apps.Where(a => !a.Window).Select(a => WayBack(a.Path, PidsOf(a.Path, programs))).ToList();
+        var back = apps.Where(a => !a.Window).Select(a => WayBack(a.Path, PidsOf(a.Path, programs), id: ids.GetValueOrDefault(a.Path))).ToList();
         if (!Change(s => AddTo(s, back))) return;
         foreach (var w in windows) Native.AskToClose(w.Window);
 
@@ -242,7 +242,11 @@ public static partial class Turbo
         var stayed = apps.Where(a => a.Open && (!a.Window || open.Contains(a.Path))).Select(a => a.Path).ToList();
         Change(session =>
         {
-            foreach (var c in closed) if (!session.Closed.Contains(c, StringComparer.OrdinalIgnoreCase)) session.Closed.Add(c);
+            foreach (var c in closed)
+            {
+                if (!session.Closed.Contains(c, StringComparer.OrdinalIgnoreCase)) session.Closed.Add(c);
+                if (ids.TryGetValue(c, out var id)) session.StoreIds[c] = id;
+            }
             session.Quit.RemoveAll(c => c.Store.Length == 0 && stayed.Contains(c.Path, StringComparer.OrdinalIgnoreCase));
         });
         var left = apps.Where(a => !a.Window && !a.Open).Select(a => a.Path).ToList();
@@ -260,26 +264,39 @@ public static partial class Turbo
     /// <summary>Each program once: one that was still closing for the game before is there already.</summary>
     private static void AddTo(TurboSession session, IReadOnlyCollection<ClosedApp> closed)
     {
-        session.Quit.RemoveAll(q => closed.Any(c => c.Path.Equals(q.Path, StringComparison.OrdinalIgnoreCase)));
+        session.Quit.RemoveAll(q => closed.Any(c => SameProgram.Is(c.Path, q.Path)));
         session.Quit.AddRange(closed);
     }
 
     /// <summary>What starts a program again without its window.</summary>
-    private static ClosedApp WayBack(string path, List<int> pids, Store? store = null)
+    /// <param name="id">For an app from the Store: its id (StoreApps).</param>
+    private static ClosedApp WayBack(string path, List<int> pids, Store? store = null, string? id = null)
     {
-        var app = new ClosedApp { Path = path, File = path, Pids = pids, Store = store?.Id ?? "" };
-        if (TrayApps.StartCommand(path, store?.Starter) is { } command) (app.File, app.Arguments) = command;
+        var app = new ClosedApp { Path = path, File = id ?? path, Pids = pids, Store = store?.Id ?? "" };
+        if (id is not null) app.Arguments = StoreApps.SignInArguments(id) ?? OwnArguments();
+        else if (TrayApps.StartCommand(path, store?.Starter) is { } command) (app.File, app.Arguments) = command;
         else if (store is not null)
         {
             app.Arguments = store.Id == "epic" && path.Contains(@"\Portal\", StringComparison.OrdinalIgnoreCase) ? "-silent" : store.Quiet; // Epic's older launcher
             if (store.Starter is { } starter && Path.Combine(Path.GetDirectoryName(path)!, starter) is var file && File.Exists(file)) app.File = file;
         }
-        else app.Arguments = pids.Select(TrayApps.QuietArguments).FirstOrDefault(a => a is not null) ?? "";
+        else app.Arguments = OwnArguments();
         return app;
+
+        string OwnArguments() => pids.Select(TrayApps.QuietArguments).FirstOrDefault(a => a is not null) ?? "";
     }
+
+    /// <summary>Whether there is still something to start. For an app from the Store, Windows says so when it is started.</summary>
+    private static bool CanStart(string file) => StoreApps.IsId(file) || File.Exists(file);
 
     private static bool Start(string file, string arguments, bool hidden)
     {
+        if (StoreApps.IsId(file))
+        {
+            var result = StoreApps.Start(file, arguments);
+            if (result < 0) Log($"{file} did not start: {result:x8}");
+            return result >= 0;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(file, arguments)
@@ -330,7 +347,7 @@ public static partial class Turbo
         public bool Started, HandsOff, StaysInTaskbar;
         public long Quit;
 
-        public bool Has(string path) => App.Store.Length > 0 ? Store.IsPartOf(App.Path, path) : path.Equals(App.Path, StringComparison.OrdinalIgnoreCase);
+        public bool Has(string path) => App.Store.Length > 0 ? Store.IsPartOf(App.Path, path) : SameProgram.Is(path, App.Path);
     }
 
     /// <param name="quiet">These go to the tray.</param>
@@ -352,7 +369,7 @@ public static partial class Turbo
     private static void SettleNow(List<ClosedApp> quiet, List<ClosedApp> waiting, List<string> shown, ConsoleScreen? screen, CancellationToken cancel)
     {
         var apps = quiet.Select(a => new Returning(a) { Started = true }).Concat(waiting.Select(a => new Returning(a))).ToList();
-        bool Ours(string? path) => path is not null && (shown.Contains(path, StringComparer.OrdinalIgnoreCase) || apps.Exists(a => a.Has(path)));
+        bool Ours(string? path) => path is not null && (shown.Contains(path, SameProgram.Comparer) || apps.Exists(a => a.Has(path)));
 
         var began = Environment.TickCount64;
         var covers = screen is not null;
@@ -414,7 +431,7 @@ public static partial class Turbo
     {
         if (Environment.TickCount64 - app.Quit < 2000) return;
         app.Quit = 0;
-        if (Native.ProcessPaths().Exists(p => p.Path.Equals(app.App.Path, StringComparison.OrdinalIgnoreCase))) return;
+        if (Native.ProcessPaths().Exists(p => SameProgram.Is(p.Path, app.App.Path))) return;
         app.StaysInTaskbar = true;
         app.HandsOff = !Start(app.App.File, app.App.Arguments, hidden: true);
         Log($"{Path.GetFileName(app.App.Path)} quit with its window, started again in the taskbar");

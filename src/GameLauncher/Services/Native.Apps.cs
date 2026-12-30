@@ -33,6 +33,23 @@ internal static unsafe partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsIconic(nint window);
 
+    [LibraryImport("kernel32.dll")]
+    private static partial int GetApplicationUserModelId(nint process, ref uint length, char* id);
+
+    /// <summary>The id a Store app runs under, or null for any other program.</summary>
+    public static string? AppId(int pid)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (handle == 0) return null;
+        try
+        {
+            var length = 200u; // 130 at most, with the zero at the end
+            var id = stackalloc char[(int)length];
+            return GetApplicationUserModelId(handle, ref length, id) == 0 ? new string(id) : null;
+        }
+        finally { CloseHandle(handle); }
+    }
+
     /// <summary>What a program has written and sent or received so far, in bytes. Null when Windows won't say.</summary>
     public static ulong? Moved(int pid)
     {

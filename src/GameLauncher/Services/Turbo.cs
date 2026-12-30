@@ -16,7 +16,7 @@ namespace GameLauncher.Services;
 ///   game closes. Services are only stopped, never disabled, so restarting the PC brings them back too.
 /// - Launchers the game doesn't need, unless the user keeps them open, and the apps the user picked, also the ones that are
 ///   only next to the clock: closed, and started again afterwards (Turbo.Closing.cs). Voice chat, security, drivers, anti
-///   cheat, Claude and Windows itself can't be picked.
+///   cheat and Windows itself can't be picked (Turbo.Apps.cs).
 /// - The other open apps: slowed down so the game goes first (see OtherApps).
 /// The game is followed by its install folder (see GameWatch: a game that hands over to a store launcher while it
 /// starts isn't taken as closed): Turbo ends once nothing from that folder has run for a few seconds.
@@ -77,100 +77,6 @@ public static partial class Turbo
     }
 
     public static void SaveSettings() => Write(SettingsFile, JsonSerializer.Serialize(Settings, TurboJsonContext.Default.TurboSettings));
-
-    // ---------- Apps that may be closed ----------
-
-    /// <summary>Program names that can't be picked: launchers and stores (they have a switch of their own), voice chat,
-    /// security, drivers and their control panels, anti cheat, recording overlays, Claude, Windows, and this launcher.</summary>
-    private static readonly HashSet<string> NeverClose = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "gamelauncher", "saladlauncher", "claude",
-        "steam", "steamwebhelper", "steamservice", "epicgameslauncher", "epicwebhelper", "eadesktop", "eabackgroundservice",
-        "origin", "galaxyclient", "galaxyclienthelper", "upc", "ubisoftconnect", "uplay", "battle.net", "agent",
-        "riotclientservices", "riotclientux", "xboxpcapp", "xboxpcappft", "gamingservices", "gamebar", "gamebarftserver", "playnite.desktopapp",
-        "discord", "discordptb", "discordcanary", "ts3client_win64", "teamspeak", "mumble",
-        "msmpeng", "securityhealthsystray", "mbam", "mbamtray", "avastui", "avgui", "bdagent", "avp", "nortonui", "egui",
-        "nvcontainer", "nvidia app", "nvidia share", "nvidia overlay", "amdrsserv", "radeonsoftware", "rtkaudioservice",
-        "lghub", "razer synapse 3", "razersynapse", "icue", "steelseriesgg", "steelseriesengine",
-        "easyanticheat", "easyanticheat_eos", "beservice", "vgtray", "faceit", "faceitclient",
-        "explorer", "taskmgr", "applicationframehost", "systemsettings", "textinputhost", "shellexperiencehost",
-        "startmenuexperiencehost", "searchhost", "lockapp", "widgets", "obs64", "obs32",
-    };
-
-    private static bool MayClose(string path)
-    {
-        return !NeverClose.Contains(Path.GetFileNameWithoutExtension(path))
-               && !path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)
-               && !path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) // Store apps can't be reopened by file
-               && !path.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>More that never gets slowed: things whose work has to be on time while a game runs.</summary>
-    private static readonly HashSet<string> KeepSpeed = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // music
-        "spotify", "applemusic", "itunes", "tidal", "amazon music", "vlc", "foobar2000", "musicbee", "aimp",
-        // controllers, keys and macros
-        "ds4windows", "rewasd", "rewasdengine", "betterjoy", "betterjoyforcemu", "joytokey", "x360ce", "autohotkey", "autohotkey64",
-        "logioptionsplus", "logioptionsplus_agent",
-        // VR
-        "vrserver", "vrcompositor", "vrmonitor", "ovrserver_x64", "oculusclient", "virtualdesktop.streamer",
-        // streaming, recording and frame pacing
-        "streamlabs obs", "streamlabs desktop", "sunshine", "parsecd", "rtss", "rtsshooksloader64", "msiafterburner", "losslessscaling",
-        "capframex", "specialk", "skif", "medal", "nvidia broadcast",
-        // cooling
-        "fancontrol", "argusmonitor", "hwinfo64",
-        // voice
-        "zoom", "ms-teams", "whatsapp", "telegram", "slack",
-    };
-
-    /// <summary>Where drivers, their control panels and anti cheat are, whatever their programs are called. In front of the
-    /// list that takes it in, since these are filled in the order they are written.</summary>
-    private static readonly string[] DriverPlaces =
-    [
-        @"\Riot Vanguard\", "EasyAntiCheat", "BattlEye", @"\NVIDIA Corporation\", @"\AMD\", @"\LGHUB\", @"\Razer\", @"\Corsair\", @"\SteelSeries\",
-    ];
-
-    private static readonly string[] KeepSpeedPlaces = [@"\Steam\", @"\Rockstar Games\", .. DriverPlaces];
-
-    /// <summary>Whether a program is never slowed: Windows, this launcher, launchers and stores, voice chat, music,
-    /// input, VR, streaming, cooling, drivers, security and anti cheat.</summary>
-    internal static bool KeepsItsSpeed(string path)
-    {
-        var name = Path.GetFileNameWithoutExtension(path);
-        return (NeverClose.Contains(name) && !name.Equals("claude", StringComparison.OrdinalIgnoreCase))
-               || KeepSpeed.Contains(name)
-               || name.StartsWith("SaladLauncher", StringComparison.OrdinalIgnoreCase)
-               || path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)
-               || IsStoreLauncher(path)
-               || KeepSpeedPlaces.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static readonly string WindowsFolder =
-        Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
-
-    public sealed record OpenApp(string Path, string Name);
-
-    /// <summary>Apps open now that Turbo may close, with a window or only next to the clock, by program file, with a readable
-    /// name.</summary>
-    public static List<OpenApp> OpenApps()
-    {
-        var paths = Native.AppWindows().Select(w => Native.ProcessPath(w.Pid)).OfType<string>()
-                          .Where(MayClose).Concat(AppsInTray()).Distinct(StringComparer.OrdinalIgnoreCase);
-        return paths.Select(p => new OpenApp(p, AppName(p))).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-    }
-
-    public static string AppName(string path)
-    {
-        try
-        {
-            var info = FileVersionInfo.GetVersionInfo(path);
-            if (info.FileDescription?.Trim() is { Length: > 0 } description) return description;
-            if (info.ProductName?.Trim() is { Length: > 0 } product) return product;
-        }
-        catch (Exception e) when (e is IOException or FileNotFoundException) { }
-        return Path.GetFileNameWithoutExtension(path);
-    }
 
     // ---------- A Turbo session ----------
 
@@ -423,19 +329,20 @@ public static partial class Turbo
             power = Native.SetPowerPlan(before);
 
         var open = Native.AppWindows().Select(w => Native.ProcessPath(w.Pid)).OfType<string>()
-                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var app in session.Closed.Where(a => reopen && !open.Contains(a) && File.Exists(a)))
+                         .ToHashSet(SameProgram.Comparer);
+        foreach (var app in session.Closed.Where(a => reopen && !open.Contains(a)))
         {
-            if (Start(app, "", minimized)) shown.Add(app);
+            var file = session.StoreIds.GetValueOrDefault(app, app);
+            if (CanStart(file) && Start(file, "", minimized)) shown.Add(app);
         }
         if (reopen && session.Quit.Count > 0)
         {
             var running = Native.ProcessPaths();
             foreach (var app in session.Quit)
             {
-                var now = running.Where(p => p.Path.Equals(app.Path, StringComparison.OrdinalIgnoreCase)).ToList();
+                var now = running.Where(p => SameProgram.Is(p.Path, app.Path)).ToList();
                 if (now.Exists(p => app.Pids.Contains(p.Pid))) waiting.Add(app); // still closing: started once it's gone
-                else if (now.Count == 0 && File.Exists(app.File) && Start(app.File, app.Arguments, hidden: true)) quiet.Add(app);
+                else if (now.Count == 0 && CanStart(app.File) && Start(app.File, app.Arguments, hidden: true)) quiet.Add(app);
             }
         }
         var reopened = shown.Count + quiet.Count + waiting.Count;
@@ -661,6 +568,8 @@ public sealed class TurboSession
     public Guid? PowerTurbo { get; set; }
     /// <summary>Apps whose window was closed. They come back with one.</summary>
     public List<string> Closed { get; set; } = [];
+    /// <summary>What starts the ones among them that are from the Store (StoreApps), by their path.</summary>
+    public Dictionary<string, string> StoreIds { get; set; } = [];
     /// <summary>Launchers, and apps that were only next to the clock. They come back there.</summary>
     public List<ClosedApp> Quit { get; set; } = [];
     /// <summary>Store launchers that were already running when Turbo began.</summary>

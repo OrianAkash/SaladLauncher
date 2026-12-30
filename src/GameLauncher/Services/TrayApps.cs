@@ -15,7 +15,7 @@ internal static class TrayApps
     /// </summary>
     public static HashSet<string> Known()
     {
-        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(SameProgram.Comparer);
         if (TestList is not null) { known.UnionWith(TestLines("icon ")); return known; }
         try
         {

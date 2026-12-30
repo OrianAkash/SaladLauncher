@@ -4,6 +4,15 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Turbo can close apps from the Microsoft Store, like iCloud and TranslucentTB, and opens them again after the game. Claude can be picked too. What it is working on stops while you play.
+- Turbo settings shows the tray apps it never closes as well, greyed out with the reason, and which game launchers are open.
+
+### Fixed
+
+- The app icons in Turbo settings are there the first time you open it. Before, some stayed blank.
+
 ## [1.10.0] - 2026-12-30
 
 ### Added
