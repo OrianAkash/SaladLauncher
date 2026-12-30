@@ -29,10 +29,12 @@ public sealed partial class ConsoleView
     /// <summary>Row moves: quick and without overshoot (nothing was thrown). The lift: a breath of give.</summary>
     private static readonly Spring SlideSpring = new(0.3, 1), LiftSpring = new(0.28, 0.86), RiseSpring = new(0.42, 1);
 
-    private sealed class ShelfTile(Game? game, FrameworkElement element, CompositionPropertySet props)
+    private sealed class ShelfTile(Game? game, FrameworkElement element, Border? playing, CompositionPropertySet props)
     {
         public Game? Game { get; } = game;          // null: the library tile at the end
         public FrameworkElement Element { get; } = element;
+        public Border? Playing { get; } = playing;  // the mark of a running game
+        public CompositionPropertySet Props { get; } = props;
         public SpringScalar X { get; } = new(props, "X");
         public SpringScalar S { get; } = new(props, "S");
         public SpringScalar Y { get; } = new(props, "Y");
@@ -43,16 +45,17 @@ public sealed partial class ConsoleView
     private int _shelfIndex;
     private bool _shelfStale;
 
-    /// <summary>The game played last, then the favorites, then the others, each by when they were last played. A favorite is
-    /// always in the row, so with many of them it gets longer.</summary>
+    private const int NewGames = 3;
+
+    /// <summary>The game played last, then what was installed lately and not played yet, then the favorites, then the others,
+    /// each by when they were last played. A favorite is always in the row, so with many of them it gets longer.</summary>
     private List<Game> ShelfGames()
     {
         var games = _host.ConsoleGames; // the one played last is first
-        var last = games.Count > 0 && games[0].LastPlayed is not null ? games[0] : null;
-        var favorites = games.Where(g => g.Favorite && g != last).ToList();
-        var others = games.Where(g => !g.Favorite && g != last);
-        return (last is null ? favorites : favorites.Prepend(last)).Concat(others)
-            .Take(Math.Max(ShelfSize, favorites.Count + (last is null ? 0 : 1))).ToList();
+        var first = games.Take(games.Count > 0 && games[0].LastPlayed is not null ? 1 : 0).ToList();
+        first.AddRange(games.Where(g => g.IsNew && !first.Contains(g)).OrderByDescending(g => g.Arrived).Take(NewGames));
+        first.AddRange(games.Where(g => g.Favorite && !first.Contains(g)));
+        return first.Concat(games.Where(g => !first.Contains(g))).Take(Math.Max(ShelfSize, first.Count)).ToList();
     }
 
     private Game? FocusedShelfGame => _shelfIndex < _shelf.Count ? _shelf[_shelfIndex].Game : null;
@@ -61,13 +64,15 @@ public sealed partial class ConsoleView
     private void BuildShelf(int focus, bool entering)
     {
         GamePageFollows();
+        _rowMoves++;
         Shelf.Children.Clear();
         _shelf.Clear();
         var games = ShelfGames();
         var i = 0;
         foreach (var game in games.Cast<Game?>().Append(null))
         {
-            var element = game is null ? LibraryTile() : GameTile(game);
+            Border? playing = null;
+            var element = game is null ? LibraryTile() : GameTile(game, out playing);
             Canvas.SetTop(element, TileH * Lift - TileH); // on the row's baseline
             element.CenterPoint = new Vector3(0, TileH, 0); // lifts up and to the right from the bottom left
             Shelf.Children.Add(element);
@@ -77,7 +82,8 @@ public sealed partial class ConsoleView
             props.InsertScalar("S", 1);
             props.InsertScalar("Y", 0);
             props.InsertScalar("O", 1);
-            var tile = new ShelfTile(game, element, props);
+            props.InsertScalar("R", 1); // the row at rest: RestRow
+            var tile = new ShelfTile(game, element, playing, props);
             _shelf.Add(tile);
 
             var place = _c.CreateExpressionAnimation("Vector3(p.X, p.Y, 0)");
@@ -88,9 +94,12 @@ public sealed partial class ConsoleView
             size.SetReferenceParameter("p", props);
             size.Target = "Scale";
             element.StartAnimation(size);
-            // Covers that slide off to the left of the highlight fade out as they go; nothing shows behind it.
-            var fade = _c.CreateExpressionAnimation($"Clamp((p.X + {Slot * 0.55f}) / {Slot * 0.55f}, 0, 1) * p.O");
+            // Covers that slide off to the left of the highlight fade out as they go. The one just before it stays, faintly,
+            // cut off by the screen's edge: the row goes on that way.
+            var fade = _c.CreateExpressionAnimation("(p.X >= 0 ? 1 : p.X > -slot ? 1 + p.X / slot * (1 - before) : Max(0, before * (2 + p.X / slot))) * p.O * p.R");
             fade.SetReferenceParameter("p", props);
+            fade.SetScalarParameter("slot", Slot);
+            fade.SetScalarParameter("before", CoverBefore);
             fade.Target = "Opacity";
             element.StartAnimation(fade);
 
@@ -116,6 +125,7 @@ public sealed partial class ConsoleView
             var tile = _shelf[t];
             tile.X.Snap(TargetX(t));
             tile.S.Snap(t == _shelfIndex ? Lift : 1);
+            if (_rowRests && t != _shelfIndex) tile.Props.InsertScalar("R", RestingCover);
         }
         if (entering && Animate) RiseShelf();
         else if (_rowWaits) HideRow(); // the opening is still on
@@ -123,6 +133,7 @@ public sealed partial class ConsoleView
         FollowLight();
     }
 
+    private const float CoverBefore = 0.35f; // how much of the one before the highlight shows
     private const int RowTiles = 13; // as many as the screen shows
 
     /// <summary>The row rises in, one after another, quickly: the last starts well inside half a second.</summary>
@@ -152,7 +163,7 @@ public sealed partial class ConsoleView
         return d * Slot + (d > 0 ? LiftExtra : 0);
     }
 
-    private FrameworkElement GameTile(Game game)
+    private FrameworkElement GameTile(Game game, out Border playing)
     {
         var tile = new Grid
         {
@@ -168,14 +179,35 @@ public sealed partial class ConsoleView
             tile.Children.Add(new TextBlock
             {
                 Text = game.CoverTitle, Margin = new Thickness(10, 11, 10, 0), VerticalAlignment = VerticalAlignment.Top,
-                FontSize = 19, FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontStretch = Windows.UI.Text.FontStretch.Condensed,
-                LineHeight = 19, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextWrapping = TextWrapping.Wrap,
+                FontSize = 21, FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontStretch = Windows.UI.Text.FontStretch.Condensed,
+                LineHeight = 21, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextWrapping = TextWrapping.Wrap,
                 MaxLines = 5, Foreground = White, IsTextScaleFactorEnabled = false,
             });
         tile.Children.Add(new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)) });
         if (game.Favorite) tile.Children.Add(CornerMark("\uE735", 24, 6));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, game.Favorite ? $"{game.Name}, favorite" : game.Name);
+        if (game.IsNew) tile.Children.Add(new Border
+        {
+            Height = 22, Margin = new Thickness(6), Padding = new Thickness(8, 0, 7, 0), CornerRadius = new CornerRadius(11), Background = White,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false,
+            Child = new TextBlock
+            {
+                Text = "NEW", FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, CharacterSpacing = 60, Foreground = Ink,
+                TextLineBounds = TextLineBounds.Tight, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
+            },
+        });
+        tile.Children.Add(playing = PlayingMark(24, 6));
+        playing.Visibility = IsRunning(game) ? Visibility.Visible : Visibility.Collapsed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, game.Favorite ? $"{game.Name}, favorite" : game.IsNew ? $"{game.Name}, new" : game.Name);
         return tile;
+    }
+
+    /// <summary>The game that is open, also when the highlight is somewhere else: Play's sign on a white disc.</summary>
+    private static Border PlayingMark(double size, double margin)
+    {
+        var mark = CornerMark("\uF5B0", size, margin);
+        (mark.HorizontalAlignment, mark.Background) = (HorizontalAlignment.Left, White);
+        if (mark.Child is FontIcon sign) sign.Foreground = Ink;
+        return mark;
     }
 
     /// <summary>The last tile in the row: the way to every game.</summary>
@@ -183,15 +215,15 @@ public sealed partial class ConsoleView
     {
         var tile = new Grid
         {
-            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), Background = Glass,
-            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            Width = TileW, Height = TileH, CornerRadius = new CornerRadius(10), Background = DarkGlass,
+            BorderBrush = GlassEdge, BorderThickness = new Thickness(1),
         };
         var inside = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         inside.Children.Add(new FontIcon { Glyph = "", FontSize = 30, Foreground = White, IsTextScaleFactorEnabled = false });
         inside.Children.Add(new TextBlock
         {
-            Text = "LIBRARY", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 100,
-            Foreground = White, Opacity = 0.8, HorizontalAlignment = HorizontalAlignment.Center, IsTextScaleFactorEnabled = false,
+            Text = "LIBRARY", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 60,
+            Foreground = White, Opacity = 0.9, HorizontalAlignment = HorizontalAlignment.Center, IsTextScaleFactorEnabled = false,
         });
         tile.Children.Add(inside);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, "Library");
@@ -217,6 +249,10 @@ public sealed partial class ConsoleView
                 UiSound.Play(UiSound.Kind.Move);
                 break;
             case Pad.A: ActivateShelf(); break;
+            case Pad.B when _shelfIndex > 0: // back to where the row starts
+                MoveShelfTo(0);
+                UiSound.Play(UiSound.Kind.Back);
+                break;
             case Pad.X when FocusedShelfGame is { } game: OpenGamePage(game); break;
         }
     }
@@ -240,6 +276,8 @@ public sealed partial class ConsoleView
                 UiSound.Play(UiSound.Kind.Move);
                 break;
             case Pad.Left or Pad.Right: StepShelf(pad == Pad.Left ? -1 : 1); break; // only Play: the row answers from here
+            // Further down is the rest of what there is about the game
+            case Pad.Down when FocusedShelfGame is { } game: OpenGamePage(game); break;
             case Pad.Down: UiSound.Play(UiSound.Kind.Bump); break;
         }
     }
@@ -252,18 +290,26 @@ public sealed partial class ConsoleView
         UiSound.Play(UiSound.Kind.Move);
     }
 
-    private void MoveShelfTo(int index)
+    private int _rowMoves; // how often the row was moved or made again
+    private bool _rowUsed; // somebody moved along it since console mode opened
+    private long _openedAt;
+
+    /// <param name="instant">Nobody sees it move (the page is coming back).</param>
+    private void MoveShelfTo(int index, bool instant = false)
     {
         var before = _shelfIndex;
         _shelfIndex = index;
+        _rowUsed = true;
+        _rowMoves++;
+        var glide = Animate && !instant;
         for (var t = 0; t < _shelf.Count; t++)
         {
             var tile = _shelf[t];
-            if (Animate) tile.X.Go(TargetX(t), SlideSpring); else tile.X.Snap(TargetX(t));
+            if (glide) tile.X.Go(TargetX(t), SlideSpring); else tile.X.Snap(TargetX(t));
             if (t == before || t == index)
             {
                 var size = t == index ? Lift : 1;
-                if (Animate) tile.S.Go(size, LiftSpring); else tile.S.Snap(size);
+                if (glide) tile.S.Go(size, LiftSpring); else tile.S.Snap(size);
             }
         }
         ShowFocusedGame(immediate: false);
@@ -274,12 +320,63 @@ public sealed partial class ConsoleView
     private void Nudge(int step)
     {
         if (!Animate) return;
-        foreach (var (tile, t) in _shelf.Select((s, t) => (s, t)))
+        for (var t = 0; t < _shelf.Count; t++) _shelf[t].X.Go(TargetX(t) - step * 10, new Spring(0.12, 1));
+        ComeBack(++_rowMoves);
+
+        async void ComeBack(int move)
         {
-            var rest = TargetX(t);
-            tile.X.Go(rest - step * 10, new Spring(0.12, 1));
-            var x = tile.X;
-            DispatcherQueue.TryEnqueue(async () => { await Task.Delay(90); x.Go(rest, new Spring(0.32, 0.7)); });
+            await Task.Delay(90);
+            if (move != _rowMoves) return; // it has moved on meanwhile, and rests somewhere else
+            for (var t = 0; t < _shelf.Count; t++) _shelf[t].X.Go(TargetX(t), new Spring(0.32, 0.7));
+        }
+    }
+
+    // ---------- The row at rest ----------
+    // Once you have stayed on a game for a moment the other covers step back, so its picture can be seen: they lie right over
+    // the faces in many of them. Any press, or the mouse, brings them back.
+
+    private const int RowRestsAfter = 5000;
+    private const float RestingCover = 0.25f;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _rowTimer;
+    private bool _rowRests;
+
+    private bool RowMayRest =>
+        _awake && !_idle && !_introOn && !_library && _zone is Zone.Shelf or Zone.Play && _overlays.Count == 0 && !_menuOpen && !_askOpen
+        && Visibility == Visibility.Visible;
+
+    /// <summary>Somebody is there: the row is whole, and the wait starts over (by itself, from when it was last touched).</summary>
+    private void RowTouched()
+    {
+        if (_rowRests) RestRow(false);
+        if (_rowTimer is not { IsRunning: true }) WaitForRest(RowRestsAfter);
+    }
+
+    private void WaitForRest(long ms)
+    {
+        if (_rowTimer is null)
+        {
+            _rowTimer = DispatcherQueue.CreateTimer();
+            _rowTimer.IsRepeating = false;
+            _rowTimer.Tick += (_, _) =>
+            {
+                var left = _touched + RowRestsAfter - Environment.TickCount64;
+                if (left > 20) WaitForRest(left);
+                else if (RowMayRest) RestRow(true); // else the next press starts the wait again
+            };
+        }
+        _rowTimer.Interval = TimeSpan.FromMilliseconds(ms);
+        _rowTimer.Start();
+    }
+
+    private void RestRow(bool on)
+    {
+        _rowRests = on;
+        for (var t = 0; t < _shelf.Count; t++)
+        {
+            var fade = _c.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(1, on && t != _shelfIndex ? RestingCover : 1, EaseOut);
+            fade.Duration = TimeSpan.FromMilliseconds(on ? 1400 : 160);
+            _shelf[t].Props.StartAnimation("R", fade);
         }
     }
 
@@ -328,10 +425,15 @@ public sealed partial class ConsoleView
             RefreshRunning(); // Play or Resume, and since when
         }
         RefreshInfoActions();
+        LibraryShade.Opacity = Dimmed;
         ShowArt(_pageGame ?? game, immediate); // a game's page is over the row, and the screen is that game's
         ShowWash(_pageGame ?? game);
         if (!_library) PickMusicSoon();
     }
+
+    /// <summary>How dark the picture behind the page is: the library is a plainer room, and on its tile in the row the last
+    /// game's picture stays, dimmed.</summary>
+    private double Dimmed => _pageGame is not null ? 0 : _library ? 1 : FocusedShelfGame is null ? 0.6 : 0;
 
     private void InfoLogo_ImageOpened(object sender, RoutedEventArgs e) => InfoLogo.Opacity = 1;
 
@@ -359,7 +461,13 @@ public sealed partial class ConsoleView
 
     private string? _artPath;
     private Grid? _artFront;
-    private Kind _kindA, _kindB;
+    /// <summary>The pictures on screen, the one in front last. Each covers the ones under it once it has faded in, and only
+    /// then those go, so the screen never dips dark, however quickly you move.</summary>
+    private readonly List<(Grid Image, int Ticket)> _artStack = [];
+    private readonly Dictionary<Grid, Kind> _kinds = [];
+    private int _artTop;
+    private Grid[]? _artImages;
+    private Grid[] ArtImages => _artImages ??= [ArtA, ArtB, ArtC];
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _artWait;
     private Game? _artNext;
     private int _revealTicket;
@@ -399,11 +507,12 @@ public sealed partial class ConsoleView
             _sceneGameId = game?.Id;
             if (game is not null) LoadScenes(game);
         }
+        if (game is null) return; // the library's tile: the last game's picture stays
         if (_scenes.Count > 0)
         {
             if (!_scenes.Exists(s => s.File == _artPath)) ShowScene(0, slow: false);
         }
-        else ShowPicture(game?.HeroPath, Kind.Banner, slow: false);
+        else ShowPicture(game.HeroPath, Kind.Banner, slow: false);
     }
 
     /// <summary>The scenes already here, and the rest asked for once the row has rested on the game a moment.</summary>
@@ -500,38 +609,55 @@ public sealed partial class ConsoleView
         if (path is null)
         {
             ShadeFor(full: false, QuickFade);
-            ArtFrameA.OpacityTransition = new ScalarTransition { Duration = QuickFade };
-            ArtFrameB.OpacityTransition = new ScalarTransition { Duration = QuickFade };
-            ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
+            var before = _artStack.ToList();
+            foreach (var (image, _) in before)
+            {
+                FrameOf(image).OpacityTransition = new ScalarTransition { Duration = QuickFade };
+                FrameOf(image).Opacity = 0;
+            }
             _artFront = null;
             await Task.Delay(QuickFade);
-            if (ticket != _revealTicket) return;
-            TakeOff(ArtA);
-            TakeOff(ArtB);
+            TakeAway(before);
             return;
         }
-        var incoming = ReferenceEquals(_artFront, ArtA) ? ArtB : ArtA;
         if (await DrawPicture(path, kind, bars, () => ticket == _revealTicket) is not { } picture) return;
+        Grid? incoming;
+        while ((incoming = Array.Find(ArtImages, i => !_artStack.Exists(s => s.Image == i))) is null)
+        {
+            // All of them are still fading in over each other: the lowest is covered in a moment.
+            await Task.Delay(30);
+            if (ticket != _revealTicket) { picture.Pixels.Dispose(); return; }
+        }
         var frame = FrameOf(incoming);
         frame.OpacityTransition = null;
         frame.Opacity = 0;
         frame.OpacityTransition = new ScalarTransition { Duration = slow ? SceneFade : QuickFade };
-        Canvas.SetZIndex(frame, 1);
-        Canvas.SetZIndex(FrameOf(Other(incoming)), 0);
-        if (ReferenceEquals(incoming, ArtA)) _kindA = kind; else _kindB = kind;
+        Canvas.SetZIndex(frame, ++_artTop);
+        _kinds[incoming] = kind;
         Put(incoming, picture);
+        _artStack.Add((incoming, ticket));
         _artFront = incoming;
-        Reveal(incoming);
+        Reveal(incoming, ticket);
     }
 
-    private Grid FrameOf(Grid image) => ReferenceEquals(image, ArtA) ? ArtFrameA : ArtFrameB;
-    private Grid Other(Grid image) => ReferenceEquals(image, ArtA) ? ArtB : ArtA;
-    private Kind KindOf(Grid image) => ReferenceEquals(image, ArtA) ? _kindA : _kindB;
+    /// <summary>Pictures that are covered, or have faded out.</summary>
+    private void TakeAway(List<(Grid Image, int Ticket)> gone)
+    {
+        foreach (var picture in gone)
+        {
+            if (!_artStack.Remove(picture)) continue; // went another way already
+            FrameOf(picture.Image).OpacityTransition = null;
+            FrameOf(picture.Image).Opacity = 0;
+            TakeOff(picture.Image);
+        }
+    }
+
+    private static Grid FrameOf(Grid image) => (Grid)image.Parent;
+    private Kind KindOf(Grid image) => _kinds.GetValueOrDefault(image);
 
     private void ArtLayer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        Fit(ArtA);
-        Fit(ArtB);
+        foreach (var image in ArtImages) Fit(image);
         if (_start is not null) FitStart();
     }
 
@@ -553,16 +679,12 @@ public sealed partial class ConsoleView
         WashLayer.Opacity = !full ? 1 : _pageGame is null ? FullWash : PageWash;
     }
 
-    private async void Reveal(Grid image)
+    private async void Reveal(Grid image, int ticket)
     {
         var height = Fit(image);
         var frame = FrameOf(image);
         ShadeFor(full: height >= ArtLayer.ActualHeight, frame.OpacityTransition?.Duration ?? QuickFade);
-        var ticket = _revealTicket;
         frame.Opacity = 1;
-        // The one before stays whole under the new one until it is covered, so the screen never dips darker
-        // halfway through, then goes.
-        var under = FrameOf(Other(image));
         if (Animate)
         {
             // It settles from a touch larger, like a camera finishing a push in: a scene slowly, over its long fade.
@@ -575,11 +697,10 @@ public sealed partial class ConsoleView
             settle.Target = "Scale";
             frame.StartAnimation(settle);
         }
+        // Those before it stay whole under it until it covers them.
         await Task.Delay((frame.OpacityTransition?.Duration ?? QuickFade) + TimeSpan.FromMilliseconds(60));
-        if (ticket != _revealTicket) return; // another picture came meanwhile and has taken over
-        under.OpacityTransition = null;
-        under.Opacity = 0;
-        TakeOff(Other(image));
+        var at = _artStack.IndexOf((image, ticket));
+        if (at > 0) TakeAway(_artStack.Take(at).ToList());
     }
 
     /// <summary>
@@ -684,16 +805,22 @@ public sealed partial class ConsoleView
     private ContainerVisual? _washRoot;
     private ContainerVisual? _washNow;
     private string? _washKey;
+    private uint? _washMain;
+    private bool _washOver; // the library's tile: the last game's colors stay with its picture, but Play isn't its own
 
     private async void ShowWash(Game? game)
     {
-        var source = game?.CoverPath ?? game?.HeroPath;
-        var key = game is null ? "library" : source ?? "tile:" + game.Id;
-        if (key == _washKey) return;
+        _washOver = game is null;
+        if (game is null) { TintPlay(null); return; }
+        var source = game.CoverPath ?? game.HeroPath;
+        var key = source ?? "tile:" + game.Id;
+        if (key == _washKey) { TintPlay(_washMain); return; }
         _washKey = key;
-        uint[]? colors = game is null ? null : source is null ? TilePalette.Colors(game.Id) : await Palette.ForAsync(source);
+        _washMain = null;
+        var colors = source is null ? TilePalette.Colors(game.Id) : await Palette.ForAsync(source);
         if (key != _washKey) return; // moved on while the colors were read
-        TintPlay(colors?[0]);
+        _washMain = colors?[0];
+        if (!_washOver) TintPlay(_washMain);
 
         if (_washRoot is null)
         {

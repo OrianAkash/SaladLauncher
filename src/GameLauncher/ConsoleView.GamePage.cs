@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GameLauncher;
 
 /// <summary>
-/// A game's own page: X on a game in the row or in the library, or the round button after Play. The game keeps the whole
+/// A game's own page: X on a game in the row or in the library, Down from Play, or More after it. The game keeps the whole
 /// screen, its logo and Play move up from where they were on Home, and under them is what can be set for this game, one tile
 /// each. Everything set here is saved the way the desktop's Edit and Game settings save it (MainWindow.GamePage.cs).
 /// The tiles are <see cref="GamePageRow"/>s: <see cref="AddGamePageRow"/> adds one.
@@ -18,7 +18,7 @@ public sealed partial class ConsoleView
 {
     // From the bottom of the 1080 high canvas: the tiles, Play, what is known about the game, its logo.
     private const double TilesBottom = 84, TileHigh = 132, PagePlayBottom = 256, StatsBottom = 362, PageMarkBottom = 460;
-    private const double WidestTile = 212, TileGap = 14;
+    private const double WidestTile = 234, TileGap = 14;
     /// <summary>How strong the shade and the colors are over a picture that fills the screen: more than on Home (FullShade and
     /// FullWash), since here there is text over the middle of it too.</summary>
     private const float PageShade = 0.8f, PageWash = 0.6f;
@@ -59,7 +59,7 @@ public sealed partial class ConsoleView
 
     private void SetUpGamePage()
     {
-        AddInfoAction("\uE712", "More", iconOnly: true, _ => true, OpenGamePage);
+        AddInfoAction("\uE712", "More", iconOnly: false, _ => true, OpenGamePage);
         LibraryGrid.RightTapped += (_, e) =>
         {
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not Game game) return;
@@ -220,14 +220,14 @@ public sealed partial class ConsoleView
     /// <summary>Home or the library, which stay as they are under the page, only out of sight.</summary>
     private void SetUnderPage(bool shown, bool instant)
     {
-        foreach (var part in new UIElement[] { HomePage, LibraryPage, Tabs, BarButtons })
+        foreach (var part in new UIElement[] { _library ? LibraryPage : HomePage, Tabs, BarButtons })
         {
             part.OpacityTransition = instant ? null : new ScalarTransition { Duration = TimeSpan.FromMilliseconds(shown ? 220 : 150) };
             part.Opacity = shown ? 1 : 0;
             part.IsHitTestVisible = shown;
         }
         Info.Opacity = 1;
-        LibraryShade.Opacity = shown && _library ? 1 : 0;
+        LibraryShade.Opacity = shown ? Dimmed : 0;
     }
 
     /// <summary>A part that is on screen already moves up or down to its new place.</summary>
@@ -364,9 +364,9 @@ public sealed partial class ConsoleView
     {
         row.Icon = MakeIcon(row.Glyph(first), 25);
         (row.Icon.HorizontalAlignment, row.Icon.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
-        row.Label = PageWords(row.Text, 21, strong: true);
-        row.Says = PageWords("", 17);
-        var text = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Bottom };
+        row.Label = PageWords(row.Text, 25, strong: true);
+        row.Says = PageWords("", 22);
+        var text = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Bottom };
         text.Children.Add(row.Label);
         text.Children.Add(row.Says);
         var inside = new Grid();
@@ -388,7 +388,7 @@ public sealed partial class ConsoleView
 
     private static (StackPanel, TextBlock) Stat(string name)
     {
-        var label = PageWords(name, 15, strong: true, opacity: 0.66);
+        var label = PageWords(name, 19, strong: true, opacity: 0.72);
         label.CharacterSpacing = 100;
         var value = PageWords("", 29, strong: true);
         var part = new StackPanel { Spacing = 14 };
@@ -411,7 +411,7 @@ public sealed partial class ConsoleView
         var button = new Border
         {
             Width = 52, Height = 52, CornerRadius = new CornerRadius(26), HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, Background = Glass,
+            VerticalAlignment = VerticalAlignment.Top, Background = DarkGlass, BorderThickness = new Thickness(1), BorderBrush = GlassEdge,
             Child = new FontIcon { Glyph = "\uE72B", FontSize = 20, Foreground = White, IsTextScaleFactorEnabled = false },
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Back");
@@ -467,7 +467,7 @@ public sealed partial class ConsoleView
 
     private void RefreshPageFocus()
     {
-        _pageBack!.Background = _pageZone == PageZone.Back ? White : Glass;
+        _pageBack!.Background = _pageZone == PageZone.Back ? White : DarkGlass;
         if (_pageBack.Child is FontIcon back) back.Foreground = _pageZone == PageZone.Back ? Ink : White;
         _pagePlayRing!.Opacity = _pageZone == PageZone.Play ? 1 : 0;
         var shown = ShownPageRows;
@@ -531,23 +531,23 @@ public sealed partial class ConsoleView
     {
         _hiddenMenu.Rows.Clear();
         foreach (var game in _host.HiddenGames)
-            _hiddenMenu.Add(new MenuRow("", $"Show {game.Name} again") { Height = 76, Custom = () => HiddenRow(game), Act = () => ShowAgain(game) });
+            _hiddenMenu.Add(new MenuRow("", $"Show {game.Name} again") { Height = RowHighTwo, Custom = () => HiddenRow(game), Act = () => ShowAgain(game) });
     }
 
     private static (FrameworkElement, Action<bool>) HiddenRow(Game game)
     {
         var line = new Grid { ColumnSpacing = 18, VerticalAlignment = VerticalAlignment.Center };
-        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var cover = new Grid { Width = 38, Height = 56, CornerRadius = new CornerRadius(6), Background = game.TileBrush };
+        var cover = new Grid { Width = 42, Height = 62, CornerRadius = new CornerRadius(6), Background = game.TileBrush };
         cover.Children.Add(new Image { Source = game.Thumb, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center });
         var name = new TextBlock
         {
-            Text = game.Name, FontSize = 21, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
-            LineHeight = 25, IsTextScaleFactorEnabled = false,
+            Text = game.Name, FontSize = 26, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
+            LineHeight = 30, IsTextScaleFactorEnabled = false,
         };
-        var show = new TextBlock { Text = "Show", FontSize = 20, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false };
+        var show = new TextBlock { Text = "Show", FontSize = 24, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false };
         Grid.SetColumn(name, 1);
         Grid.SetColumn(show, 2);
         foreach (var part in new FrameworkElement[] { cover, name, show }) line.Children.Add(part);

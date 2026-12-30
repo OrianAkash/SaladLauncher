@@ -52,11 +52,12 @@ internal static unsafe partial class PcControls
 
     /// <summary>Tests (dry run): what the volume was set to; the PC's own stays as it is.</summary>
     private static float? _pretendVolume;
+    private static bool? _pretendMuted;
 
     /// <summary>The volume, 0 to 1, and whether it is muted; null when there are no speakers.</summary>
     public static (float Level, bool Muted)? Volume()
     {
-        if (_pretendVolume is { } pretend) return (pretend, false);
+        if (_pretendVolume is { } pretend) return (pretend, _pretendMuted ?? false);
         var v = Speakers();
         if (v == 0) return null;
         try
@@ -66,7 +67,7 @@ internal static unsafe partial class PcControls
             int muted;
             if (((delegate* unmanaged[Stdcall]<nint, float*, int>)vt[9])(v, &level) < 0) return null; // GetMasterVolumeLevelScalar
             if (((delegate* unmanaged[Stdcall]<nint, int*, int>)vt[15])(v, &muted) < 0) muted = 0;   // GetMute
-            return (level, muted != 0);
+            return (level, _pretendMuted ?? muted != 0);
         }
         finally { Release(v); }
     }
@@ -74,7 +75,7 @@ internal static unsafe partial class PcControls
     /// <summary>Sets the volume (0 to 1), and unmutes: turning it up should be heard.</summary>
     public static void SetVolume(float level)
     {
-        if (DryRun) { _pretendVolume = Math.Clamp(level, 0, 1); return; }
+        if (DryRun) { (_pretendVolume, _pretendMuted) = (Math.Clamp(level, 0, 1), false); return; }
         var v = Speakers();
         if (v == 0) return;
         try
@@ -83,6 +84,16 @@ internal static unsafe partial class PcControls
             ((delegate* unmanaged[Stdcall]<nint, float, Guid*, int>)vt[7])(v, Math.Clamp(level, 0, 1), null); // SetMasterVolumeLevelScalar
             ((delegate* unmanaged[Stdcall]<nint, int, Guid*, int>)vt[14])(v, 0, null);                         // SetMute(false)
         }
+        finally { Release(v); }
+    }
+
+    /// <summary>Mutes, or back to the volume it had.</summary>
+    public static void SetMuted(bool muted)
+    {
+        if (DryRun) { _pretendMuted = muted; return; }
+        var v = Speakers();
+        if (v == 0) return;
+        try { ((delegate* unmanaged[Stdcall]<nint, int, Guid*, int>)(*(nint**)v)[14])(v, muted ? 1 : 0, null); } // SetMute
         finally { Release(v); }
     }
 

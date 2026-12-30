@@ -79,7 +79,7 @@ public sealed partial class ConsoleView
         return new MenuRow("\uE8D6", () => _track is { } t ? $"{t.Title} {t.Artist} {(t.Playing ? "playing" : "paused")}" : "")
         {
             Shown = () => _track is not null,
-            Height = 124,
+            Height = 130,
             Act = () => PressMusic(NowPlaying.Press.PlayOrPause, play),
             Step = way =>
             {
@@ -104,8 +104,8 @@ public sealed partial class ConsoleView
         var picture = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Background = image };
         var plate = new Grid { Width = PictureSide, Height = PictureSide, CornerRadius = new CornerRadius(14), Children = { note, picture } };
 
-        var title = OneLine(24, bold: true);
-        var artist = OneLine(19, bold: false);
+        var title = OneLine(27, bold: true);
+        var artist = OneLine(23, bold: false);
         artist.Opacity = 0.72;
         var (previous, previousIcon) = Button("\uE892", 17, NowPlaying.Press.Previous, "Previous song");
         var (play, playIcon) = Button("\uF5B0", 20, NowPlaying.Press.PlayOrPause, "Play or pause");

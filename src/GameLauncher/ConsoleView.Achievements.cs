@@ -205,7 +205,7 @@ public sealed partial class ConsoleView
 
     // ---------- All games ----------
 
-    private const int LatestCards = 4;
+    private const int LatestCards = 3;
 
     private AchievementPage AllGamesPage()
     {
@@ -239,7 +239,7 @@ public sealed partial class ConsoleView
 
         void Lay(int index)
         {
-            const double gap = 24, latestHeight = 132, gameHeight = 132;
+            const double gap = 24, latestHeight = 144, gameHeight = 140;
             var width = Design.Width - Edge * 2;
             var cells = new List<GlideList.Cell>();
             var top = 168.0;
@@ -259,7 +259,7 @@ public sealed partial class ConsoleView
             latestLabel.Visibility = latest.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             gamesLabel.Visibility = games.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             // Whose games these are: the stores that keep achievements where they can be read, and no word about the others.
-            stores.Text = string.Join("     ", games.Select(g => g.Game.SourceLabel).Distinct().Order(StringComparer.CurrentCulture));
+            stores.Text = string.Join("     ", games.Select(g => g.Game.SourceLabel).Where(s => s.Length > 0).Distinct().Order(StringComparer.CurrentCulture));
             stores.Width = width;
             empty.Text = games.Count == 0 && Achievements.Known ? "No achievements here" : "";
             glide!.Set(cells, height, index);
@@ -284,16 +284,22 @@ public sealed partial class ConsoleView
     private GlideList.Made LatestCard(Func<int, (Game Game, Achievement One)> what)
     {
         var icon = new IconSpot(88, 14);
-        var name = Words("", 23, bold: true, lines: 2);
-        var game = Words("", 18, opacity: 0.72);
-        var when = Words("", 18, opacity: 0.5);
+        var name = Words("", 25, bold: true, lines: 2);
+        var game = OneLine(22, bold: false);
+        var when = Words("", 22, opacity: 0.56);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, game, when } };
-        game.Margin = new Thickness(0, 5, 0, 0);
+        (game.Margin, game.Opacity) = (new Thickness(0, 4, 0, 0), 0.76);
         var card = Card(new Thickness(22, 0, 20, 0), 20, (icon.Element, GridLength.Auto), (words, new GridLength(1, GridUnitType.Star)));
         return new(0, card, i =>
         {
             var (from, one) = what(i);
-            (name.Text, game.Text, when.Text) = (one.Name, from.Name, WhenText(one.When!.Value));
+            (name.Text, when.Text) = (one.Name, WhenText(one.When!.Value));
+            Put(game, from.Name, White);
+            // A long name gets smaller letters before it runs out of room.
+            game.FontSize = 22;
+            game.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var room = (Design.Width - Edge * 2 - 48) / LatestCards - 150; // without the picture and what is around it
+            if (game.DesiredSize.Width > room) game.FontSize = Math.Max(17, Math.Floor(22 * room / game.DesiredSize.Width));
             ShowIcon(icon, one.Icon);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card, $"{one.Name}, {from.Name}, {when.Text}");
         });
@@ -302,17 +308,18 @@ public sealed partial class ConsoleView
     /// <summary>A game: its cover, its name, how far it is, and which store it is from.</summary>
     private GlideList.Made GameCard(Func<int, (Game Game, GameAchievements Known)> what)
     {
-        var cover = new Border { Width = 72, Height = 108, CornerRadius = new CornerRadius(8) };
-        var name = Words("", 25, bold: true);
+        var cover = new Border { Width = 76, Height = 114, CornerRadius = new CornerRadius(8) };
+        var name = Words("", 26, bold: true, lines: 2);
+        (name.LineHeight, name.LineStackingStrategy) = (29, LineStackingStrategy.BlockLineHeight);
         var store = Caps("");
-        var count = Words("", 21);
+        var count = Words("", 24);
         var mark = Trophy(20);
         var bar = new ShareBar(6);
         store.VerticalAlignment = VerticalAlignment.Center;
         (mark.Margin, mark.VerticalAlignment) = (new Thickness(0, 0, 10, 0), VerticalAlignment.Center);
         var end = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { mark, count } };
         var under = new Grid { Children = { store, end } };
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 13, Children = { name, bar.Element, under } };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 11, Children = { name, bar.Element, under } };
         var card = Card(new Thickness(12, 0, 26, 0), 22, (cover, GridLength.Auto), (words, new GridLength(1, GridUnitType.Star)));
         return new(1, card, i =>
         {
@@ -330,7 +337,7 @@ public sealed partial class ConsoleView
 
     private AchievementPage OneGamePage(Game game, string? at)
     {
-        const double left = 640, row = 111;
+        const double left = 640, row = 118;
         List<Achievement?> rows = []; // null: the line that stands for the hidden ones
         var known = Achievements.Of(game.Id)!;
         GlideList? glide = null;
@@ -389,10 +396,10 @@ public sealed partial class ConsoleView
     private GlideList.Made AchievementRow(Func<int, (Achievement? One, double? Rate, int Hidden)> what)
     {
         var icon = new IconSpot(75, 12);
-        var name = Words("", 25, bold: true);
-        var description = Words("", 20, lines: 2);
-        var when = Words("", 20);
-        var rate = Words("", 18, opacity: 0.6);
+        var name = Words("", 26, bold: true);
+        var description = Words("", 23, lines: 2);
+        var when = Words("", 23);
+        var rate = Words("", 22, opacity: 0.6);
         when.TextAlignment = rate.TextAlignment = TextAlignment.Right;
         rate.Margin = new Thickness(0, 3, 0, 0);
         description.Margin = new Thickness(0, 2, 0, 0);
@@ -436,13 +443,13 @@ public sealed partial class ConsoleView
     {
         Text = text, FontSize = size, Opacity = opacity, Foreground = White, IsTextScaleFactorEnabled = false,
         FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretch = bold ? Windows.UI.Text.FontStretch.SemiCondensed : Windows.UI.Text.FontStretch.Normal,
-        MaxLines = lines, TextWrapping = lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxLines = lines, TextWrapping = lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = lines > 1 ? TextTrimming.None : TextTrimming.Clip,
     };
 
     /// <summary>A small label in capitals, like the store under a game's name on Home.</summary>
     private static TextBlock Caps(string text) => new()
     {
-        Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, CharacterSpacing = 100, Opacity = 0.6, Foreground = White, IsTextScaleFactorEnabled = false,
+        Text = text, FontSize = 20, FontWeight = FontWeights.SemiBold, CharacterSpacing = 100, Opacity = 0.6, Foreground = White, IsTextScaleFactorEnabled = false,
     };
 
     private static Grid Card(Thickness padding, double spacing, params (FrameworkElement Part, GridLength Width)[] parts)

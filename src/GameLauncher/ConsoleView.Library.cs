@@ -10,7 +10,9 @@ namespace GameLauncher;
 /// <summary>
 /// The Library page: every game as a cover, A to Z, one launcher at a time or all of them (the bumpers step
 /// through launchers), and search with an on screen keyboard laid out like a real one. Results come in as you
-/// type. The covers are the desktop's own (same decoded pictures), so opening the library costs little.
+/// type. The picked cover's name stands at the top right, and its row keeps to the middle of the page.
+/// The covers are the desktop's own (same decoded pictures), and the page is laid out once behind Home, so they are
+/// there when it opens. It opens where you left it.
 /// </summary>
 public sealed partial class ConsoleView
 {
@@ -25,40 +27,39 @@ public sealed partial class ConsoleView
     private bool _settingGrid;
     private int _columns = 8;
     private ItemsWrapGrid? _libraryPanel;
+    private ScrollViewer? _libraryScroller;
+    private string? _libraryPlace; // the game you were on, not counting what a search found
 
     private bool _searching;
     private string _query = "";
 
     // ---------- Filling the grid ----------
 
-    private void FillLibrary(bool keep)
+    /// <summary>The game under the highlight, or that was when it left the covers.</summary>
+    private string? PickedId => _gridIndex < _libraryGames.Count ? _libraryGames[_gridIndex].Id : null;
+
+    /// <param name="at">The game (its id) the highlight is on, or goes to when it comes back to the covers. Null: the first.</param>
+    private void FillLibrary(string? at = null)
     {
         var games = _host.ConsoleGames;
-        var names = games.Select(g => g.Source).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).Prepend(AllLaunchers).ToList();
+        // Games you added yourself come from no launcher: they go last, as Other.
+        var names = games.Select(g => g.Source).Distinct().OrderBy(s => s == Game.AddedSource).ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase)
+                         .Prepend(AllLaunchers).ToList();
         if (!names.SequenceEqual(_filterNames)) BuildFilters(names);
         if (!names.Contains(_filter)) _filter = AllLaunchers;
 
-        var keepGame = keep && _gridIndex < _libraryGames.Count ? _libraryGames[_gridIndex] : null;
-        IEnumerable<Game> list = games;
-        if (_searching)
+        // Every game to start with (A to Z). Typing narrows it down, the best matches first, the way quick launch finds them.
+        List<Game> list = games.Where(g => _searching || _filter == AllLaunchers || g.Source == _filter)
+                               .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (_searching && _query.Trim() is { Length: > 0 } q) list = QuickSearch.Find(list, g => g.Name, q);
+        if (LibraryGrid.ItemsSource is null || !list.SequenceEqual(_libraryGames)) // the same ones stay as they are, covers and all
         {
-            var q = _query.Trim();
-            // Every game to start with (A to Z), narrowing as you type; names that start with it come first.
-            list = q.Length == 0 ? list.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-                : list.Where(g => g.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase))
-                      .OrderBy(g => g.Name.StartsWith(q, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1)
-                      .ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
+            _libraryGames = list;
+            _settingGrid = true;
+            LibraryGrid.ItemsSource = new GameCollection(_libraryGames);
+            _settingGrid = false;
         }
-        else
-        {
-            if (_filter != AllLaunchers) list = list.Where(g => g.Source == _filter);
-            list = list.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
-        }
-        _libraryGames = list.ToList();
-        _settingGrid = true;
-        LibraryGrid.ItemsSource = new GameCollection(_libraryGames);
-        _settingGrid = false;
-        var kept = keepGame is null ? 0 : _libraryGames.FindIndex(g => g.Id == keepGame.Id); // a scan makes new copies
+        var kept = at is null ? 0 : _libraryGames.FindIndex(g => g.Id == at); // by id: a scan makes new copies
         _gridIndex = kept >= 0 ? kept : Math.Clamp(_gridIndex, 0, Math.Max(0, _libraryGames.Count - 1));
         if (_zone == Zone.Grid)
         {
@@ -66,19 +67,20 @@ public sealed partial class ConsoleView
             else SelectGrid(_gridIndex);
         }
 
-        LibraryCount.Text = Game.Plural(_libraryGames.Count, "game").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
-        SearchCount.Text = _query.Trim().Length == 0 ? ""
-            : Game.Plural(_libraryGames.Count, "match", "matches").ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+        LibraryCount.Text = (!_searching ? Game.Plural(_libraryGames.Count, "game") : _query.Trim().Length == 0 ? "" : Game.Plural(_libraryGames.Count, "match", "matches"))
+            .ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+        LibraryCount.Visibility = LibraryCount.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowPickedName();
         SearchText.Text = _query.Length > 0 ? _query : "Search";
         SearchText.Opacity = _query.Length > 0 ? 1 : 0.4;
         // The caret sits after what is typed, or before the word Search while nothing is.
         if (SearchCaret.Parent is StackPanel line)
         {
-            var at = _query.Length > 0 ? 2 : 1;
-            if (line.Children.IndexOf(SearchCaret) != at) { line.Children.Remove(SearchCaret); line.Children.Insert(at, SearchCaret); }
+            var place = _query.Length > 0 ? 2 : 1;
+            if (line.Children.IndexOf(SearchCaret) != place) { line.Children.Remove(SearchCaret); line.Children.Insert(place, SearchCaret); }
             SearchCaret.Margin = _query.Length > 0 ? new Thickness(-13, 0, 0, 0) : new Thickness(0, 0, -10, 0);
         }
-        Filters.Visibility = LibraryCount.Visibility = _searching ? Visibility.Collapsed : Visibility.Visible;
+        Filters.Visibility = _searching ? Visibility.Collapsed : Visibility.Visible;
         SearchLine.Visibility = _searching ? Visibility.Visible : Visibility.Collapsed;
 
         var empty = _libraryGames.Count == 0;
@@ -90,9 +92,33 @@ public sealed partial class ConsoleView
         }
     }
 
+    /// <summary>What the picked cover is, at the top right: nothing is written under the covers.</summary>
+    private void ShowPickedName() =>
+        PickedName.Text = _library && _zone == Zone.Grid && _gridIndex < _libraryGames.Count ? _libraryGames[_gridIndex].Name : "";
+
+    private bool _libraryWarm;
+
+    /// <summary>Lays the library out once behind Home, unseen, so its covers are there when it opens.</summary>
+    private async void WarmLibrary()
+    {
+        if (_libraryWarm) return;
+        _libraryWarm = true;
+        await Task.Delay(2500); // the row has come in by then
+        if (_library || !_awake || Visibility != Visibility.Visible) { _libraryWarm = false; return; } // open already, or a game is starting
+        var turn = _pageTurns;
+        (LibraryPage.OpacityTransition, LibraryPage.Opacity, LibraryPage.IsHitTestVisible) = (null, 0, false);
+        LibraryPage.Visibility = Visibility.Visible;
+        FillLibrary(at: _libraryPlace);
+        await Task.Delay(900); // read and decoded
+        if (turn != _pageTurns) return; // opened meanwhile
+        LibraryPage.Visibility = Visibility.Collapsed;
+        LibraryPage.Opacity = 1;
+    }
+
     private void LibraryPanel_Loaded(object sender, RoutedEventArgs e)
     {
         _libraryPanel = (ItemsWrapGrid)sender;
+        _libraryScroller ??= MainWindow.ScrollerOf(LibraryGrid);
         FitLibrary();
     }
 
@@ -107,15 +133,27 @@ public sealed partial class ConsoleView
         _libraryPanel.ItemHeight = Math.Round((slot - 16) * 1.5) + 16;
     }
 
-    private void SelectGrid(int index)
+    /// <param name="instant">The page is only now coming on screen: it is there already.</param>
+    private void SelectGrid(int index, bool instant = false)
     {
         if (_libraryGames.Count == 0) return;
         _gridIndex = Math.Clamp(index, 0, _libraryGames.Count - 1);
+        if (!_searching) _libraryPlace = PickedId;
         _settingGrid = true;
         LibraryGrid.SelectedIndex = _gridIndex;
         _settingGrid = false;
-        LibraryGrid.ScrollIntoView(_libraryGames[_gridIndex]);
+        ShowRow(_gridIndex / _columns, instant);
+        ShowPickedName();
         FollowLight();
+    }
+
+    /// <summary>Glides the covers so that this row is in the middle, as far as there are rows above and below it.</summary>
+    private void ShowRow(int row, bool instant)
+    {
+        if (instant) LibraryGrid.UpdateLayout(); // how far it can go
+        if (_libraryPanel is null || _libraryScroller is not { } scroller) { LibraryGrid.ScrollIntoView(_libraryGames[_gridIndex]); return; }
+        var middle = LibraryGrid.Padding.Top + (row + 0.5) * _libraryPanel.ItemHeight;
+        scroller.ChangeView(null, Math.Clamp(middle - LibraryGrid.ActualHeight / 2, 0, scroller.ScrollableHeight), null, disableAnimation: instant || !Animate);
     }
 
     private void LibraryGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -180,12 +218,12 @@ public sealed partial class ConsoleView
                 Height = 44, Padding = new Thickness(20, 0, 20, 0), CornerRadius = new CornerRadius(22),
                 Child = new TextBlock
                 {
-                    Text = name.ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 16,
+                    Text = Game.NameOf(name).ToUpper(System.Globalization.CultureInfo.CurrentCulture), FontSize = 20,
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 100,
                     TextLineBounds = TextLineBounds.Tight, VerticalAlignment = VerticalAlignment.Center, IsTextScaleFactorEnabled = false,
                 },
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, Game.NameOf(name));
             var picked = name;
             Clickable(chip, () => { _zone = Zone.Filters; _filterFocus = _filterNames.IndexOf(picked); PickFilter(picked); });
             Filters.Children.Add(chip);
@@ -249,8 +287,8 @@ public sealed partial class ConsoleView
     private void PickFilter(string name)
     {
         _filter = name;
-        _gridIndex = 0;
-        FillLibrary(keep: false);
+        _libraryPlace = null; // from the top
+        FillLibrary();
         RefreshFilters();
     }
 
@@ -262,7 +300,7 @@ public sealed partial class ConsoleView
     {
         if (!_library) ShowPage(library: true);
         _searching = true;
-        FillLibrary(keep: false);
+        FillLibrary();
         if (showKeys) OpenKeys();
         else
         {
@@ -277,8 +315,9 @@ public sealed partial class ConsoleView
         CloseKeys();
         _searching = false;
         _query = "";
-        FillLibrary(keep: false);
+        FillLibrary(at: _libraryPlace); // where it was before the search
         _zone = _libraryGames.Count > 0 ? Zone.Grid : Zone.Filters;
+        if (_zone == Zone.Grid) SelectGrid(_gridIndex, instant: true);
         RefreshFocus();
         UiSound.Play(UiSound.Kind.Back);
     }
@@ -297,8 +336,7 @@ public sealed partial class ConsoleView
             _query += key;
         }
         var focusWas = _zone;
-        _gridIndex = 0;
-        FillLibrary(keep: false);
+        FillLibrary();
         if (focusWas == Zone.Grid && _libraryGames.Count > 0) SelectGrid(0);
     }
 
@@ -315,7 +353,11 @@ public sealed partial class ConsoleView
 
     private readonly List<List<(Border Key, string Value)>> _keys = [];
     private int _keyRow, _keyCol;
+    private double? _keyAt; // how far across it is, while it goes up and down
     private bool _keysOpen;
+
+    /// <summary>The press is a direction that is being held down.</summary>
+    private bool Held => _host.PadRepeats || _keyRepeats;
 
     private void BuildKeyboard()
     {
@@ -329,7 +371,7 @@ public sealed partial class ConsoleView
                 {
                     "\b" => new FontIcon { Glyph = "", FontSize = 24, IsTextScaleFactorEnabled = false },
                     "done" => new FontIcon { Glyph = "", FontSize = 24, IsTextScaleFactorEnabled = false },
-                    " " => new TextBlock { Text = "SPACE", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 100, IsTextScaleFactorEnabled = false },
+                    " " => new TextBlock { Text = "SPACE", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 100, IsTextScaleFactorEnabled = false },
                     _ => new TextBlock { Text = value, FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, IsTextScaleFactorEnabled = false },
                 };
                 if (face is FrameworkElement f) { f.HorizontalAlignment = HorizontalAlignment.Center; f.VerticalAlignment = VerticalAlignment.Center; }
@@ -391,6 +433,7 @@ public sealed partial class ConsoleView
         if (!_keysOpen)
         {
             _keysOpen = true;
+            (_keyRow, _keyCol, _keyAt) = (2, 4, null); // G, in the middle: nothing is far
             Keyboard.Visibility = Visibility.Visible;
             Slide(Keyboard, from: new Vector3(0, 60, 0), show: true);
             UiSound.Play(UiSound.Kind.Open);
@@ -401,7 +444,7 @@ public sealed partial class ConsoleView
         RefreshKeys();
         RefreshFocus();
         // Results stay visible above the keyboard
-        LibraryGrid.Padding = new Thickness(88, 20, 88, 520);
+        LibraryGrid.Padding = new Thickness(88, 30, 88, 520);
     }
 
     private async void CloseKeys()
@@ -410,7 +453,7 @@ public sealed partial class ConsoleView
         _keysOpen = false;
         Blink(SearchCaret, on: false);
         SearchCaret.Visibility = Visibility.Collapsed;
-        LibraryGrid.Padding = new Thickness(88, 20, 88, 40);
+        LibraryGrid.Padding = new Thickness(88, 30, 88, 40);
         RefreshKeys();
         Slide(Keyboard, from: new Vector3(0, 40, 0), show: false);
         await Task.Delay(170);
@@ -421,18 +464,23 @@ public sealed partial class ConsoleView
     {
         switch (pad)
         {
+            // Over an edge it comes in at the other side, so no key is far. Held down it stops there.
             case Pad.Left or Pad.Right:
                 var next = _keyCol + (pad == Pad.Left ? -1 : 1);
-                if (next < 0 || next >= _keys[_keyRow].Count) { UiSound.Play(UiSound.Kind.Bump); return; }
-                _keyCol = next;
+                var count = _keys[_keyRow].Count;
+                if ((next < 0 || next >= count) && Held) { UiSound.Play(UiSound.Kind.Bump); return; }
+                _keyCol = (next + count) % count;
+                _keyAt = null;
                 RefreshKeys();
                 UiSound.Play(UiSound.Kind.Move);
                 break;
             case Pad.Up or Pad.Down:
                 var row = _keyRow + (pad == Pad.Up ? -1 : 1);
-                if (row < 0 || row >= _keys.Count) { UiSound.Play(UiSound.Kind.Bump); return; }
-                // The key straight above or below, by where it sits, like a real keyboard.
-                var x = KeyCenter(_keys[_keyRow][_keyCol].Key);
+                if ((row < 0 || row >= _keys.Count) && Held) { UiSound.Play(UiSound.Kind.Bump); return; }
+                row = (row + _keys.Count) % _keys.Count;
+                // The key straight above or below, by where it sits, like a real keyboard. Going on up or down it keeps to
+                // where it came from, also past the wide keys.
+                var x = _keyAt ??= KeyCenter(_keys[_keyRow][_keyCol].Key);
                 _keyCol = _keys[row].Select((k, i) => (Distance: Math.Abs(KeyCenter(k.Key) - x), i)).MinBy(k => k.Distance).i;
                 _keyRow = row;
                 RefreshKeys();

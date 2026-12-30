@@ -72,7 +72,7 @@ internal partial interface IConsoleHost
 ///   row slides past it; its art fills the screen, its colors wash the dark under it, and its logo, when you
 ///   last played and Play (in its own color) sit at the bottom left.
 /// - Library: every game as covers, one launcher at a time or all, and search with an on screen keyboard.
-/// - Top bar: Home and Library, Search and the quick menu, then Turbo, the controller's battery and the time.
+/// - Top bar: Home and Library, Search, the quick menu and Turbo, then the controller's battery and the time.
 /// - Quick menu (the Menu button): the music other apps play, volume and sound output, Turbo, FPS counter, HDR, settings,
 ///   launcher updates, back to the desktop, sleep, restart and shut down (those three and an update ask first).
 /// Focus is the launcher's own: one white highlight, moved by the controller (Services/Gamepad.cs), the arrow
@@ -119,6 +119,9 @@ public sealed partial class ConsoleView : UserControl
         PlayRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
         LibraryShade.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
         InfoLogo.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+        TurboMarkRing.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(140) };
+        ElementCompositionPreview.SetElementChildVisual(ShadeCorner, SoftShade(new(0.94f, -0.03f), new(0.42f, 0.34f),
+            (0f, 0.62f), (0.3f, 0.56f), (0.5f, 0.42f), (0.7f, 0.2f), (0.86f, 0.06f), (1f, 0f)));
         ElementCompositionPreview.GetElementVisual(BackBlack).Opacity = 0;
     }
 
@@ -139,10 +142,11 @@ public sealed partial class ConsoleView : UserControl
         _searching = false;
         _query = "";
         CloseMenu(instant: true);
-        CloseAsk();
+        CloseAsk(instant: true);
         CloseOverlays(instant: true);
-        ShowPage(library: false);
+        ShowPage(library: false, instant: true);
         var opening = TakeIntro(); // the first time: ConsoleView.Intro.cs
+        (_openedAt, _rowUsed) = (Environment.TickCount64, false);
         BuildShelf(focus: 0, entering: !opening);
         _zone = Zone.Shelf;
         RefreshFocus();
@@ -155,6 +159,7 @@ public sealed partial class ConsoleView : UserControl
         Wake();
         FindOpenGame();
         AchievementsSoon(1500);
+        WarmLibrary();
         if (opening) { PlayIntro(); return; }
 
         // A soft arrival: the whole screen fades up out of a slightly larger picture, the row rising in after it.
@@ -266,10 +271,12 @@ public sealed partial class ConsoleView : UserControl
         if (Visibility != Visibility.Visible) return;
         if (_small) { _shelfStale = true; return; } // behind a game: once it is seen again
         // The highlight stays on its game, wherever that is in the row now (a scan makes new copies, so by id). A game
-        // that is gone leaves it where it was.
-        var index = FocusedShelfGame is { } focused ? ShelfGames().FindIndex(g => g.Id == focused.Id) : _shelfIndex;
+        // that is gone leaves it where it was. Just opened and not touched yet it stays on the first instead, which may be
+        // another game once the stores have said what was played last.
+        var index = _shelfIndex == 0 && !_rowUsed && Environment.TickCount64 - _openedAt < 4000 ? 0
+            : FocusedShelfGame is { } focused ? ShelfGames().FindIndex(g => g.Id == focused.Id) : _shelfIndex;
         BuildShelf(focus: index < 0 ? _shelfIndex : index, entering: false);
-        if (_library) FillLibrary(keep: true);
+        if (_library) FillLibrary(at: PickedId);
         RefreshFocus();
         AchievementsSoon(1500);
     }
@@ -667,6 +674,7 @@ public sealed partial class ConsoleView : UserControl
         CloseKeys();
         _searching = false;
         _query = "";
+        if (FocusedShelfGame is null) MoveShelfTo(0, instant: true); // it was the row's last tile that led there: home is a game
         ShowPage(library: false);
         _zone = Zone.Shelf;
         RefreshFocus();
@@ -677,21 +685,48 @@ public sealed partial class ConsoleView : UserControl
     {
         if (_library) return;
         ShowPage(library: true);
-        FillLibrary(keep: false);
+        FillLibrary(at: _libraryPlace); // where you were the last time
         _zone = _libraryGames.Count > 0 ? Zone.Grid : Zone.Filters;
+        if (_zone == Zone.Grid) SelectGrid(_gridIndex, instant: true);
         RefreshFocus();
         UiSound.Play(UiSound.Kind.Accept);
     }
 
-    private void ShowPage(bool library)
+    private int _pageTurns;
+
+    /// <summary>Home or the library: the new one comes up into place as it fades in over the old one.</summary>
+    /// <param name="instant">Nobody sees it.</param>
+    private async void ShowPage(bool library, bool instant = false)
     {
+        var turn = ++_pageTurns;
+        var (coming, going) = library ? (LibraryPage, HomePage) : (HomePage, LibraryPage);
+        instant |= library == _library;
         _library = library;
-        HomePage.Visibility = library ? Visibility.Collapsed : Visibility.Visible;
-        LibraryPage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        LibraryShade.Opacity = library ? 1 : 0;
+        LibraryShade.Opacity = Dimmed;
         RefreshTabs();
         RefreshSlideshow();
         PickMusicSoon();
+
+        (coming.OpacityTransition, coming.TranslationTransition) = (null, null);
+        coming.Visibility = Visibility.Visible;
+        (coming.IsHitTestVisible, going.IsHitTestVisible) = (true, false);
+        if (!instant)
+        {
+            (coming.Opacity, coming.Translation) = (0, new Vector3(0, Animate ? 24 : 0, 0));
+            coming.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(180) };
+            coming.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(220) };
+        }
+        (coming.Opacity, coming.Translation) = (1, Vector3.Zero);
+        if (!instant)
+        {
+            going.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) };
+            going.Opacity = 0;
+            await Task.Delay(130);
+            if (turn != _pageTurns) return;
+        }
+        going.Visibility = Visibility.Collapsed;
+        going.OpacityTransition = null;
+        going.Opacity = 1;
     }
 
     /// <summary>Puts the white highlight where <see cref="_zone"/> says, and takes it off everything else.</summary>
@@ -709,13 +744,14 @@ public sealed partial class ConsoleView : UserControl
             _settingGrid = false;
         }
         else if (_zone == Zone.Grid) SelectGrid(_gridIndex);
+        ShowPickedName();
         FollowLight();
     }
 
     // ---------- Top bar ----------
 
-    private enum BarItem { Home, Library, Search, Menu }
-    private static readonly BarItem[] BarOrder = [BarItem.Home, BarItem.Library, BarItem.Search, BarItem.Menu];
+    private enum BarItem { Home, Library, Search, Menu, Turbo }
+    private static readonly BarItem[] BarOrder = [BarItem.Home, BarItem.Library, BarItem.Search, BarItem.Menu, BarItem.Turbo];
     private readonly Dictionary<BarItem, Border> _barParts = [];
     private int _barIndex;
 
@@ -739,7 +775,7 @@ public sealed partial class ConsoleView : UserControl
         {
             var button = new Border
             {
-                Width = 52, Height = 52, CornerRadius = new CornerRadius(26),
+                Width = 52, Height = 52, CornerRadius = new CornerRadius(26), BorderThickness = new Thickness(1), BorderBrush = GlassEdge,
                 Child = new FontIcon { Glyph = glyph, FontSize = 21, IsTextScaleFactorEnabled = false },
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
@@ -747,6 +783,8 @@ public sealed partial class ConsoleView : UserControl
             BarButtons.Children.Add(button);
             _barParts[item] = button;
         }
+        TurboMark.Background = Clear; // a click anywhere on it
+        Clickable(TurboMark, () => { _barIndex = Array.IndexOf(BarOrder, BarItem.Turbo); ActivateBar(); });
         RefreshBar();
     }
 
@@ -759,12 +797,13 @@ public sealed partial class ConsoleView : UserControl
             var focused = _zone == Zone.Bar && BarOrder[_barIndex] == item;
             var current = (item == BarItem.Home && !_library) || (item == BarItem.Library && _library);
             var tab = item is BarItem.Home or BarItem.Library;
-            part.Background = focused ? White : tab ? Clear : Glass;
+            part.Background = focused ? White : tab ? Clear : DarkGlass;
             var ink = focused ? Ink : White;
             if (part.Child is TextBlock t) { t.Foreground = ink; t.Opacity = focused || current ? 1 : 0.55; }
             if (part.Child is FontIcon f) f.Foreground = ink;
             if (item == BarItem.Menu) RefreshUpdateDot(focused);
         }
+        TurboMarkRing.Opacity = _zone == Zone.Bar && BarOrder[_barIndex] == BarItem.Turbo ? 1 : 0;
     }
 
     private void BarInput(Pad pad)
@@ -801,7 +840,20 @@ public sealed partial class ConsoleView : UserControl
             case BarItem.Library: GoLibrary(); _zone = Zone.Bar; RefreshFocus(); break;
             case BarItem.Search: OpenSearch(); break;
             case BarItem.Menu: OpenMenu(); break;
+            case BarItem.Turbo:
+                FlipTurbo();
+                Pulse(TurboMark);
+                UiSound.Play(UiSound.Kind.Toggle);
+                break;
         }
+    }
+
+    /// <summary>Turbo for the games started from here.</summary>
+    private void FlipTurbo()
+    {
+        _host.ConsoleTurbo = !_host.ConsoleTurbo;
+        RefreshStatus();
+        RefreshGamePage(); // "Default (on)"
     }
 
     // ---------- Status: Turbo, the controller, the clock ----------
@@ -826,11 +878,11 @@ public sealed partial class ConsoleView : UserControl
     private void RefreshStatus()
     {
         var on = _host.ConsoleTurbo;
-        TurboMarkTrack.Background = on ? TurboGreen : Glass;
-        TurboMarkTrack.BorderBrush = on ? Clear : Glass;
+        TurboMarkTrack.Background = on ? TurboGreen : DarkGlass;
+        TurboMarkTrack.BorderBrush = on ? Clear : GlassEdge;
         TurboMarkKnob.Background = on ? KnobOn : KnobOff;
         TurboMarkGlyph.Foreground = on ? TurboInk : White;
-        TurboMarkKnob.Margin = new Thickness(on ? 23 : 3, 0, 0, 0);
+        TurboMarkKnob.Margin = new Thickness(on ? 27 : 3, 0, 0, 0);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TurboMark, on ? "Turbo on" : "Turbo off");
     }
 
@@ -873,6 +925,9 @@ public sealed partial class ConsoleView : UserControl
     private static readonly SolidColorBrush Ink = new(Windows.UI.Color.FromArgb(0xFF, 0x10, 0x12, 0x16));
     private static readonly SolidColorBrush Glass = new(Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush GlassHover = new(Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+    /// <summary>For what lies on the picture itself, with nothing dark under it: seen on a white sky as well as at night.</summary>
+    private static readonly SolidColorBrush DarkGlass = new(Windows.UI.Color.FromArgb(0x8C, 0x14, 0x17, 0x1C)), DarkGlassHover = new(Windows.UI.Color.FromArgb(0xB3, 0x2A, 0x2E, 0x36));
+    private static readonly SolidColorBrush GlassEdge = new(Windows.UI.Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush Clear = new(Microsoft.UI.Colors.Transparent);
     private static readonly SolidColorBrush KnobOff = new(Windows.UI.Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush KnobOn = new(Windows.UI.Color.FromArgb(0xFF, 0xF4, 0xF6, 0xF8));
@@ -901,8 +956,29 @@ public sealed partial class ConsoleView : UserControl
             act();
             Focus(FocusState.Programmatic);
         };
-        part.PointerEntered += (_, _) => { if (part is Border { Background: var b } border && ReferenceEquals(b, Glass)) border.Background = GlassHover; };
-        part.PointerExited += (_, _) => { if (part is Border { Background: var b } border && ReferenceEquals(b, GlassHover)) border.Background = Glass; };
+        part.PointerEntered += (_, _) => Swap(from: (Glass, DarkGlass), to: (GlassHover, DarkGlassHover));
+        part.PointerExited += (_, _) => Swap(from: (GlassHover, DarkGlassHover), to: (Glass, DarkGlass));
+
+        void Swap((Brush, Brush) from, (Brush, Brush) to)
+        {
+            if (part is not Border { Background: { } now } border) return;
+            if (ReferenceEquals(now, from.Item1)) border.Background = to.Item1;
+            else if (ReferenceEquals(now, from.Item2)) border.Background = to.Item2;
+        }
+    }
+
+    /// <summary>A soft pool of dark, for text on a picture. All of it in shares of the screen.</summary>
+    private SpriteVisual SoftShade(Vector2 center, Vector2 radius, params (float At, float Alpha)[] stops)
+    {
+        var brush = _c.CreateRadialGradientBrush();
+        brush.MappingMode = CompositionMappingMode.Relative;
+        (brush.EllipseCenter, brush.EllipseRadius) = (center, radius);
+        foreach (var (at, alpha) in stops)
+            brush.ColorStops.Add(_c.CreateColorGradientStop(at, Windows.UI.Color.FromArgb((byte)(255 * alpha), 0, 0, 0)));
+        var sprite = _c.CreateSpriteVisual();
+        sprite.RelativeSizeAdjustment = Vector2.One;
+        sprite.Brush = brush;
+        return sprite;
     }
 
     /// <summary>A quick squeeze and release, the controller's version of pressing a button.</summary>

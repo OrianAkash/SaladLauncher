@@ -26,6 +26,9 @@ public sealed partial class ConsoleView
         if (game is null ? _running is null : IsRunning(game)) return;
         _running = game;
         if (game is null) _closing = false;
+        // On its cover too, so it is known from anywhere in the row and in the library.
+        foreach (var tile in _shelf) if (tile.Playing is { } mark) mark.Visibility = IsRunning(tile.Game) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var one in _host.ConsoleGames) one.IsRunning = IsRunning(one);
         RefreshRunning();
         if (_awake) { if (game is null) PickMusicSoon(350); else StopMusic(0.6); }
     }
@@ -38,9 +41,27 @@ public sealed partial class ConsoleView
         var running = IsRunning(game);
         PlayLabel.Text = !running ? "Play" : _closing ? "Closing" : "Resume";
         PlayGlyph.Visibility = running && _closing ? Visibility.Collapsed : Visibility.Visible;
-        InfoMeta.Text = running ? "Playing now" : game.LastPlayed is null ? "Not played yet" : game.LastPlayedText;
+        ShowMeta(game);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlayButton, running ? $"Resume {game.Name}" : game.PlayLabel);
         RefreshInfoActions();
+    }
+
+    /// <summary>Hours played as last read, by game: there at once the next time, and read again behind it.</summary>
+    private readonly Dictionary<string, string?> _hoursPlayed = [];
+
+    /// <summary>"Played 2 days ago, 128 hours in total". The hours come from files, so they are read off this thread.</summary>
+    private async void ShowMeta(Game game)
+    {
+        Show(_hoursPlayed.GetValueOrDefault(game.Id));
+        await Task.Delay(150); // not for every game the highlight only passes
+        if (!Here()) return;
+        var hours = await Task.Run(() => Playtime.Text(Playtime.Of(game)));
+        _hoursPlayed[game.Id] = hours;
+        if (Here()) Show(hours);
+
+        bool Here() => ReferenceEquals(game, FocusedShelfGame);
+        void Show(string? hours) =>
+            InfoMeta.Text = Game.PlayedLine(IsRunning(game) ? "Playing now" : game.LastPlayed is not null ? game.LastPlayedText : hours is null ? "Not played yet" : "", hours);
     }
 
     private void AddCloseAction() =>
@@ -82,10 +103,10 @@ public sealed partial class ConsoleView
     /// <summary>Pressed in a game (or in any other app while console mode is on): the home screen comes to the front.</summary>
     private async void ComeFromGame()
     {
-        CloseAsk();
+        CloseAsk(instant: true);
         CloseMenu(instant: true);
         CloseOverlays(instant: true);
-        if (_library) { CloseKeys(); _searching = false; _query = ""; ShowPage(library: false); }
+        if (_library) { CloseKeys(); _searching = false; _query = ""; ShowPage(library: false, instant: true); }
         _shelfStale = true;
         _zone = _running is null ? Zone.Shelf : Zone.Play;
         _playIndex = 0;

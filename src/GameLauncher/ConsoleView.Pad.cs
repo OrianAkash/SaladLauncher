@@ -61,7 +61,7 @@ public sealed partial class ConsoleView
         var icon = MakeIcon(glyph, 21);
         var label = iconOnly ? null : new TextBlock
         {
-            Text = text, FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontStretch = Windows.UI.Text.FontStretch.SemiCondensed,
+            Text = text, FontSize = 25, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontStretch = Windows.UI.Text.FontStretch.SemiCondensed,
             VerticalAlignment = VerticalAlignment.Center, TextLineBounds = TextLineBounds.Tight, IsTextScaleFactorEnabled = false,
         };
         var inside = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center };
@@ -127,7 +127,7 @@ public sealed partial class ConsoleView
         if (kind == _padKind) return;
         _padKind = kind;
         foreach (var (face, pad, ink) in _faces) face.Content = Face(pad, ink());
-        if (_library && _libraryGames.Count == 0) FillLibrary(keep: true); // "Press B"
+        if (_library && _libraryGames.Count == 0) FillLibrary(); // "Press B"
     }
 
     /// <summary>What a button is called on the controller in use, for a sentence.</summary>
@@ -158,11 +158,11 @@ public sealed partial class ConsoleView
         return face;
     }
 
-    /// <summary>24 by 24: a ring with the letter or the shape in it, a pill for the shoulder buttons, or the three lines of
+    /// <summary>28 by 28: a ring with the letter or the shape in it, a pill for the shoulder buttons, or the three lines of
     /// Menu and Options.</summary>
     private FrameworkElement Face(Pad pad, Brush ink)
     {
-        const double size = 24;
+        const double size = 28;
         UIElement inside;
         if (pad is Pad.A or Pad.B or Pad.X or Pad.Y && _padKind == PadKind.PlayStation)
         {
@@ -180,7 +180,7 @@ public sealed partial class ConsoleView
         else
             inside = new TextBlock
             {
-                Text = NameOf(pad), FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ink,
+                Text = NameOf(pad), FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = ink,
                 TextLineBounds = TextLineBounds.Tight, IsTextScaleFactorEnabled = false,
             };
         if (inside is FrameworkElement f) (f.HorizontalAlignment, f.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);

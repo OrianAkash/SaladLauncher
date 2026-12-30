@@ -96,10 +96,7 @@ public sealed partial class ConsoleView
         _revealTicket++;
         _artPath = null;
         _artFront = null;
-        ArtFrameA.OpacityTransition = ArtFrameB.OpacityTransition = null;
-        ArtFrameA.Opacity = ArtFrameB.Opacity = 0;
-        TakeOff(ArtA);
-        TakeOff(ArtB);
+        TakeAway(_artStack.ToList());
     }
 
     // ---------- While a game runs ----------

@@ -339,13 +339,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// The grid's own scroller, found by its name in the grid's template. In the fast (trimmed) build a part
+    /// A grid's own scroller, found by its name in the grid's template. In the fast (trimmed) build a part
     /// of a built-in template can come back typed only as a plain element, so a type test alone misses it;
     /// then the same object is asked for its scroller face directly.
     /// </summary>
-    private ScrollViewer? FindGridScroller()
+    internal static ScrollViewer? ScrollerOf(GridView grid)
     {
-        if (FindNamed<FrameworkElement>(GamesGrid, "ScrollViewer") is not { } part) return null;
+        if (FindNamed<FrameworkElement>(grid, "ScrollViewer") is not { } part) return null;
         if (part is ScrollViewer typed) return typed;
         try
         {

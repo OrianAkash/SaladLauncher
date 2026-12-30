@@ -46,7 +46,7 @@ public sealed partial class ConsoleView
         if (ticket != _pcTicket) return; // a newer look is under way
         (_canSwitchOutput, _outputs) = (can, outputs);
         if (!_hdrBusy) _hdr = hdr;
-        if (volume) (_volumeKnown, _volume) = level is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0);
+        if (volume) TakeVolume(level);
         FillOutputs();
         MenuChanged();
     }
@@ -92,7 +92,7 @@ public sealed partial class ConsoleView
         return _outputRows[key] = new MenuRow(glyph, output.Name)
         {
             Under = output.Device.Length > 0 ? output.Device : null,
-            Height = output.Device.Length > 0 ? 76 : 62,
+            Height = output.Device.Length > 0 ? RowHighTwo : RowHigh,
             Checked = () => OutputInUse?.Id == key.Id,
             Act = () => UseOutput(key.Id),
         };
@@ -106,7 +106,7 @@ public sealed partial class ConsoleView
         UiSound.Play(took ? UiSound.Kind.Toggle : UiSound.Kind.Bump); // heard on the one it is now
         if (ticket != _pcTicket) return;
         _outputs = outputs;
-        (_volumeKnown, _volume) = level is { } v ? (true, v.Muted ? 0 : v.Level) : (false, 0); // each output has its own
+        TakeVolume(level); // each output has its own
         FillOutputs();
         MenuChanged();
     }
@@ -179,7 +179,7 @@ public sealed partial class ConsoleView
     private MenuRow VersionRow() => new("\uE946", $"Version {Updater.Version}")
     {
         Blocked = () => _host.UpdateReady is not null && _running is not null,
-        Value = () => _host.UpdateReady is { } ready ? $"{ready} is ready" : _updateSays,
+        Value = () => _host.UpdateReady is { } ready ? $"{ready} is ready" : _updateSays.Length > 0 ? _updateSays : "Check for updates",
         Act = () =>
         {
             if (_host.UpdateReady is not null) AskUpdate();

@@ -101,7 +101,11 @@ internal static unsafe partial class PcControls
                         9 => OutputKind.Screen,               // HDMI and DisplayPort
                         _ => OutputKind.Speakers,
                     };
-                    var (name, which) = OutputName(Text(store, NameKey), Text(store, DeviceKey), kind);
+                    var (named, deviceName) = (Text(store, NameKey), Text(store, DeviceKey));
+                    // Steam's own two, which only carry sound to another PC while Steam streams to it: picked here, nothing is
+                    // heard any more. Shown while they are in use, so there is a way back.
+                    if (id != now && $"{named} {deviceName}".Contains("Steam Streaming", StringComparison.OrdinalIgnoreCase)) continue;
+                    var (name, which) = OutputName(named, deviceName, kind);
                     // Two of the same (two TVs of one make) are told apart by a number.
                     var same = names[name + which] = names.GetValueOrDefault(name + which) + 1;
                     found.Add(new Output(id, same == 1 ? name : $"{name} {same}", which, kind, id == now));

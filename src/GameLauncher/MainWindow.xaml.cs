@@ -644,7 +644,7 @@ public sealed partial class MainWindow : Window
     {
         if (_gridScroller is not null) return;
         GamesGrid.ApplyTemplate(); // the fast build can reach Loaded before the grid has built its parts
-        if (FindGridScroller() is not { } scroller)
+        if (ScrollerOf(GamesGrid) is not { } scroller)
         {
             // Not there yet: try again after the next layout pass.
             void Once(object? s, object a)

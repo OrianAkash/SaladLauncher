@@ -222,7 +222,7 @@ public sealed partial class ConsoleView
     private void OpenedAfterAll(Game game, bool there)
     {
         _pending = there ? null : game;
-        if (there && _failed is not null) CloseAsk();
+        if (there && _failed is not null) CloseAsk(instant: true);
         SetRunning(there ? game : null);
         if (_windowActive && !_library && _overlays.Count == 0 && !_menuOpen && !_askOpen && _zone is Zone.Shelf or Zone.Play) RefreshFocus();
     }

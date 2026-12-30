@@ -14,7 +14,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GameLauncher;
 
 /// <summary>
-/// Nobody is there. After two minutes on Home or in the library the menus fade away and leave the games' own pictures, one
+/// Nobody is there. After two minutes, whatever is open, the menus fade away and leave the games' own pictures, one
 /// after another across the whole screen, a large quiet clock, and the music. Any button, key, click or real movement of
 /// the mouse brings the menus back exactly as they were, and does nothing else.
 /// After a quarter of an hour the music fades out until the next press, idle screen or not: it doesn't play on for an empty
@@ -47,7 +47,7 @@ public sealed partial class ConsoleView
     /// <summary>Whether the PC may go to sleep by itself: not with a game open.</summary>
     private bool MaySleep() => MayIdle() && _running is null && _follow is null;
 
-    /// <summary>Nothing over the page that waits for an answer.</summary>
+    /// <summary>Nothing over the page, like a menu or a question.</summary>
     private bool OnlyThePage => !_menuOpen && !_askOpen && !_keysOpen && !_host.MessageOpen;
 
     // ---------- Somebody is there ----------
@@ -57,6 +57,7 @@ public sealed partial class ConsoleView
     {
         _touched = Environment.TickCount64;
         MusicBack();
+        RowTouched();
         if (fromPad) PcAwake.InUse();
         if (!_introOn && !_idle && !_sleepSoon) return false;
         if (_introOn) SkipIntro();
@@ -81,6 +82,7 @@ public sealed partial class ConsoleView
         _mouseAt = to;
         _touched = Environment.TickCount64;
         MusicBack();
+        RowTouched();
     }
 
     /// <summary>Somebody is there again: so is the music, if it had stopped for that.</summary>
@@ -99,6 +101,7 @@ public sealed partial class ConsoleView
     {
         _touched = Environment.TickCount64;
         MusicBack();
+        RowTouched();
         SetIdleTimer();
     }
 
@@ -146,7 +149,9 @@ public sealed partial class ConsoleView
         }
         if (!_idle && PcControls.Settings.IdleScreen && now - _touched >= IdleAfter)
         {
-            if (MayIdle() && OnlyThePage) BeginIdle();
+            // Also over a menu or a question somebody walked away from: it is there again with the next press. Only a message
+            // has its own time on screen, so that comes first.
+            if (MayIdle() && !_host.MessageOpen) BeginIdle();
             else blocked = true;
         }
         if (SleepAfter is { } after && !_sleepSoon && now >= _sleepNotBefore && PcUntouched >= after - SleepNotice)
@@ -385,7 +390,8 @@ public sealed partial class ConsoleView
 
         // One soft corner of shade under the clock; the rest of the picture stays as it is.
         var shade = new Grid();
-        ElementCompositionPreview.SetElementChildVisual(shade, IdleShade());
+        ElementCompositionPreview.SetElementChildVisual(shade, SoftShade(new(0.02f, 1.02f), new(0.78f, 0.92f),
+            (0f, 0.8f), (0.3f, 0.74f), (0.5f, 0.58f), (0.68f, 0.32f), (0.84f, 0.11f), (1f, 0f)));
         _idleArt.Children.Add(shade);
 
         _idleClock = new TextBlock
@@ -405,19 +411,6 @@ public sealed partial class ConsoleView
         IdleLayer.Children.Insert(0, _idleArt);
     }
 
-    private SpriteVisual IdleShade()
-    {
-        var brush = _c.CreateRadialGradientBrush();
-        brush.MappingMode = CompositionMappingMode.Relative;
-        brush.EllipseCenter = new Vector2(0.02f, 1.02f);
-        brush.EllipseRadius = new Vector2(0.78f, 0.92f);
-        foreach (var (at, alpha) in new[] { (0f, 0.8f), (0.3f, 0.74f), (0.5f, 0.58f), (0.68f, 0.32f), (0.84f, 0.11f), (1f, 0f) })
-            brush.ColorStops.Add(_c.CreateColorGradientStop(at, Windows.UI.Color.FromArgb((byte)(255 * alpha), 0, 0, 0)));
-        var sprite = _c.CreateSpriteVisual();
-        sprite.RelativeSizeAdjustment = Vector2.One;
-        sprite.Brush = brush;
-        return sprite;
-    }
 
     // ---------- Sleep when idle ----------
 
