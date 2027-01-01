@@ -63,19 +63,62 @@ public sealed partial class MainWindow : IConsoleHost
     /// <summary>The window came to the front (true), or another one did.</summary>
     private event Action<bool>? FrontChanged;
 
+    private DispatcherTimer? _frontTimer;
+    private long _frontSoon;
+
     private void WatchFront()
     {
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         if (!Native.TestFront)
         {
-            Activated += (_, e) => FrontChanged?.Invoke(e.WindowActivationState != WindowActivationState.Deactivated);
+            Activated += (_, e) => FrontIs(e.WindowActivationState != WindowActivationState.Deactivated);
+            _frontTimer = new DispatcherTimer();
+            _frontTimer.Tick += (_, _) =>
+            {
+                if (Native.IsInFront(window)) FrontIs(true);
+                else if (Environment.TickCount64 > _frontSoon) _frontTimer.Interval = TimeSpan.FromMilliseconds(500);
+            };
             return;
         }
         // Tests, out of sight, where Windows never says so.
-        var (window, was) = (WinRT.Interop.WindowNative.GetWindowHandle(this), true);
+        var was = true;
         var look = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         look.Tick += (_, _) => { if (Native.IsInFront(window) is var now && now != was) FrontChanged?.Invoke(was = now); };
         look.Start();
     }
+
+    /// <summary>What Windows says about this window, checked against who really has the front. Activated only speaks for this
+    /// program: it also comes when the focus moves in here while a game has the front, and the controller would then move the
+    /// home screen behind that game. It may not be told again when it comes true, so that is looked for until it does, or
+    /// until another window is said to have the front.</summary>
+    private void FrontIs(bool active)
+    {
+        _frontTimer?.Stop();
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        // Nobody has the front while a game is on its way to it and too busy loading to take it.
+        if (active && (_inConsole && _console is { GameOn: true } ? !Native.IsInFront(window) : Native.IsOtherInFront(window)))
+        {
+            if (_inConsole) App.Note($"console: told it is in front, but {FrontProgram()} is");
+            active = false;
+            _frontSoon = Environment.TickCount64 + 1000;
+            if (_frontTimer is not null)
+            {
+                _frontTimer.Interval = TimeSpan.FromMilliseconds(50);
+                _frontTimer.Start();
+            }
+        }
+        FrontChanged?.Invoke(active);
+    }
+
+    public void CheckFront()
+    {
+        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (_windowActive ? !Native.IsOtherInFront(window) : !Native.IsInFront(window)) return;
+        App.Note(_windowActive ? $"console: thought it was in front, but {FrontProgram()} is" : "console: in front without being told");
+        FrontIs(!_windowActive);
+    }
+
+    private static string FrontProgram() => System.IO.Path.GetFileName(Native.ProcessPath(Native.FrontProcess())) ?? "nobody";
 
     private void ReadPad(bool active)
     {
@@ -88,7 +131,14 @@ public sealed partial class MainWindow : IConsoleHost
 
     private void OnPadPressed(Pad pad)
     {
-        if (_inConsole) { _console?.Handle(pad); return; }
+        if (_inConsole)
+        {
+            // Only Home is for a screen that isn't in front after all.
+            var was = _windowActive;
+            CheckFront();
+            if (!was || _windowActive || pad == Pad.Home || _console is { Starting: true }) _console?.Handle(pad);
+            return;
+        }
         // On the desktop, the controller only does one thing: Menu opens console mode.
         if (pad != Pad.Menu || _dialogOpen) return;
         EnterConsole();
@@ -280,7 +330,7 @@ public sealed partial class MainWindow : IConsoleHost
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         AppWindow.Show(true);
         Native.BringToFront(window);
-        if (Native.IsInFront(window)) ReadPad(true);
+        if (Native.IsInFront(window)) { ReadPad(true); CheckFront(); }
         else App.Note("console: Home was pressed, but Windows kept the launcher from the front");
     }
 

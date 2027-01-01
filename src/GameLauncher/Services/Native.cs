@@ -209,6 +209,9 @@ internal static unsafe partial class Native
 
     public static bool IsInFront(nint window) => InFront() == window;
 
+    /// <summary>Another window than this one has the front. Not when nobody has it, as for a moment while it changes hands.</summary>
+    public static bool IsOtherInFront(nint window) => InFront() is var front && front != 0 && front != window;
+
     /// <summary>The window in front, 0 if there is none.</summary>
     public static nint InFront() => TestFront ? FrontByOrder(out _) : GetForegroundWindow();
 

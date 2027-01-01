@@ -68,6 +68,7 @@ public sealed partial class ConsoleView
             behind: on => After(() =>
             {
                 if (on) SetRunning(game); // also when it was gone, and only made a new window
+                _host.CheckFront();
                 if (!on && _resuming) return; // on its way there
                 Curtain(on, on ? 0 : 240);
             }),
@@ -183,6 +184,7 @@ public sealed partial class ConsoleView
     private void StartOver(GameStart.End end)
     {
         if (_start is not { } start) return;
+        if (end == GameStart.End.Playing) _host.CheckFront(); // or the controller would stay here instead of with the game
         var game = _startGame;
         _follow = start;
         _start = null;
@@ -192,6 +194,7 @@ public sealed partial class ConsoleView
         // Behind the game nobody sees it go.
         HideStart(instant: end == GameStart.End.Playing);
         if (!_windowActive && start.ScreenIsOurs) _host.TakeFront(); // left with the picture up: home is what comes after it
+        if (end == GameStart.End.Stopped && start.ScreenIsOurs) start.GoHome();
         WindowActive(_windowActive);
         if (game is null || start.HasWindow) return;
         if (end is GameStart.End.NeverStarted or GameStart.End.Closed || (end == GameStart.End.TooSlow && start.ScreenIsOurs)) SayNotStarted(game, end);

@@ -27,6 +27,9 @@ internal partial interface IConsoleHost
     void ComeHome();
     /// <summary>The launcher to the front, over a game that stays open.</summary>
     void TakeFront();
+    /// <summary>Whether the launcher is right about being in front or not; <see cref="ConsoleView.WindowActive"/> is told when it
+    /// wasn't.</summary>
+    void CheckFront();
     /// <summary>A button of the controller is down.</summary>
     bool PadHeld { get; }
     /// <summary>The controller is a mouse for what this start shows (null: it is itself again).</summary>

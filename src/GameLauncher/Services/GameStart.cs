@@ -69,12 +69,12 @@ internal sealed unsafe partial class GameStart
     private readonly Action _readying, _going, _home, _done;
     private readonly Action<bool> _opened, _point;
     private readonly bool _viaStore;
-    private volatile bool _stop, _replaced, _leaving, _back, _resume;
+    private volatile bool _stop, _replaced, _leaving, _back, _resume, _wantsHome;
     private volatile bool _leave, _gone, _started, _waits, _ours, _closeSeen;
     private volatile TaskCompletionSource<bool>? _close; // somebody waits for the game to be closed
     private long _closeSince;
     private bool _ended;
-    private bool _covering, _counting;
+    private bool _covering, _counting, _overGame; // the last: the home screen had to be put over a game that is always on top
 
     // What runs: every program seen, the ones that were there before, and the game's.
     private readonly Dictionary<int, string> _paths = [];
@@ -185,6 +185,10 @@ internal sealed unsafe partial class GameStart
     /// <summary>From the home screen back to the game: the launcher, black by now, fades off it.</summary>
     public void Resume() => _resume = true;
 
+    /// <summary>The launcher took the front because somebody wants the home screen: it comes over the game, also over one that
+    /// keeps itself on top, and the front isn't the game's until that is over.</summary>
+    public void GoHome() => _wantsHome = true;
+
     /// <summary>Closes the game: its windows are asked to, like clicking their X, and what still runs a few seconds later is
     /// ended. False when Windows doesn't allow that (a game with more rights than the launcher).</summary>
     public Task<bool> CloseAsync()
@@ -254,7 +258,7 @@ internal sealed unsafe partial class GameStart
         {
             if (!_replaced)
             {
-                if (_covering) Uncover(OtherInFront());
+                if (_covering || _overGame) Uncover(OtherInFront());
                 FrameRate.Covered = false;
             }
             _leaving = _back = _waits = false;
@@ -827,6 +831,8 @@ internal sealed unsafe partial class GameStart
         var (elsewhere, behind, had, times) = (false, false, false, 0);
         var home = false; // the home screen is in front of the game
         var (first, report) = (PathOf(pid), false); // a report about a crash took over from the game
+        long unseenSince = 0, handed = 0;
+        var hands = 0; // how often the front was given to the game that is on screen without it
         try
         {
             while (!_stop)
@@ -878,16 +884,35 @@ internal sealed unsafe partial class GameStart
                 {
                     // Still there: remember whether the user was in the game, for when it goes.
                     elsewhere = !games && !mine && !IsStore(frontPid) && !IsQuiet(front);
-                    home = mine;
+                    if (front != 0 && !mine) _wantsHome = false;
+                    if (_overGame && front != 0 && front != _window) Uncover(front);
+                    var unseen = front == _window && IsBehind(shown);
+                    if (!unseen) (unseenSince, hands) = (0, now - handed > 10_000 ? 0 : hands);
+                    else if (_wantsHome && !_resume)
+                    {
+                        unseen = false;
+                        if (!_overGame) SetWindowPos(_window, Topmost, 0, 0, 0, 0, InPlace);
+                        _overGame = true;
+                    }
+                    else if (unseenSince == 0) unseenSince = now;
+                    else if (now - unseenSince >= UnseenMs && now - handed >= HandMs && hands < HandTimes && !_resume && _close is null)
+                    {
+                        // Everybody sees the game, and the controller and the keyboard go to the launcher.
+                        handed = now;
+                        if (++hands == 1) Say("on screen without the front, given to it");
+                        else if (hands == HandTimes) Say("it doesn't take the front");
+                        Native.BringToFront(shown);
+                    }
+                    home = mine && !unseen;
                     if (_resume)
                     {
-                        _resume = false;
+                        _resume = _wantsHome = false;
                         if (mine && _close is null) BackToGame(shown, pause);
                         continue;
                     }
                     Point(report && games && front != 0 ? Clickable(front) : 0);
                     if (games && !behind && CoversMine(shown)) _behind(behind = true);
-                    else if (behind && (mine || elsewhere)) _behind(behind = false);
+                    else if (behind && (home || elsewhere)) _behind(behind = false);
                     var wait = home ? HomeMs : FollowMs;
                     if (program == 0 || WaitForSingleObject(program, (uint)wait) != 0) { if (program == 0) Thread.Sleep(wait); }
                     else pause.For(KeepMs); // it ended: its window goes with it
@@ -936,6 +961,7 @@ internal sealed unsafe partial class GameStart
         finally { if (program != 0) CloseHandle(program); }
     }
 
+    private const int UnseenMs = 150, HandMs = 500, HandTimes = 10;
     private const int HomeMs = 30;   // quicker while the home screen waits for Resume
     private const int CloseMs = 5000; // for the game to close itself
 
@@ -1049,6 +1075,15 @@ internal sealed unsafe partial class GameStart
         return !IsIconic(window) && r.Left <= mine.Left && r.Top <= mine.Top && r.Right >= mine.Right && r.Bottom >= mine.Bottom;
     }
 
+    /// <summary>This window is above the launcher's and covers all of it.</summary>
+    private bool IsBehind(nint window)
+    {
+        if (!CoversMine(window)) return false;
+        for (var w = GetWindow(_window, 3 /* the one above */); w != 0; w = GetWindow(w, 3))
+            if (w == window) return true;
+        return false;
+    }
+
     // ---------- Programs ----------
 
     /// <summary>Which programs run, and which of them are the game's: in its folder, or started by one that is.</summary>
@@ -1095,6 +1130,7 @@ internal sealed unsafe partial class GameStart
     {
         Point(0);
         _covering = FrameRate.Covered = true;
+        _overGame = false;
         _coverSince = Environment.TickCount64;
         SetWindowPos(_window, Topmost, 0, 0, 0, 0, InPlace);
     }
@@ -1157,7 +1193,7 @@ internal sealed unsafe partial class GameStart
     /// <summary>Not on top any more: right behind <paramref name="window"/>, or just an ordinary window (0).</summary>
     private void Uncover(nint window)
     {
-        _covering = FrameRate.Covered = false;
+        _covering = FrameRate.Covered = _overGame = false;
         if (window != 0) SetWindowPos(_window, window, 0, 0, 0, 0, InPlace); // behind an ordinary window it stops being on top
         if (window == 0 || (GetWindowLongPtrW(_window, GwlExStyle) & WsExTopmost) != 0)
             SetWindowPos(_window, NotTopmost, 0, 0, 0, 0, InPlace);
@@ -1172,8 +1208,13 @@ internal sealed unsafe partial class GameStart
     {
         GiveFront(game);
         if (turnBlack) _black();
+        var (gave, again) = (Environment.TickCount64, 0);
         // Also when it is black already, the game needs a moment to draw again once it has the front.
-        for (var until = Environment.TickCount64 + (turnBlack ? BlackMs + 30 : 120); Environment.TickCount64 < until; pause.For(KeepMs)) KeepOnTop();
+        for (var until = gave + (turnBlack ? BlackMs + 30 : 120); Environment.TickCount64 < until; pause.For(KeepMs))
+        {
+            KeepOnTop();
+            SeeThatItHasIt();
+        }
 
         var style = GetWindowLongPtrW(_window, GwlExStyle);
         SetWindowLongPtrW(_window, GwlExStyle, style | WsExLayered | WsExTransparent); // clicks already go to the game
@@ -1184,10 +1225,21 @@ internal sealed unsafe partial class GameStart
             SetLayeredWindowAttributes(_window, 0, (byte)(255 * (1 - t * t * (3 - 2 * t))), 2);
             DwmFlush(); // once for each picture the screen shows
             pause.For(2);
+            SeeThatItHasIt();
         }
         SetLayeredWindowAttributes(_window, 0, 0, 2);
         Uncover(game);
         SetWindowLongPtrW(_window, GwlExStyle, GetWindowLongPtrW(_window, GwlExStyle) & ~(nint)(WsExLayered | WsExTransparent));
+        if (again > 0) Say($"the front was given to it {again + 1} times, {(Native.IsInFront(_window) ? "and the launcher still has it" : "now it is there")}");
+
+        // The launcher can get it back by itself meanwhile, or the game wasn't ready to take it.
+        void SeeThatItHasIt()
+        {
+            if (Environment.TickCount64 - gave < 60 || !Native.IsInFront(_window)) return;
+            gave = Environment.TickCount64;
+            again++;
+            Native.BringToFront(game);
+        }
     }
 
     /// <summary>The front to the game, when the launcher or a store that is done still has it.</summary>

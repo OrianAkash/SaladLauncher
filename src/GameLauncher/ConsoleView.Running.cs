@@ -125,8 +125,13 @@ public sealed partial class ConsoleView
         _playIndex = 0;
         var front = Native.InFront(); // before it is the launcher
         _host.TakeFront();
+        _follow?.GoHome();
         UiSound.Play(UiSound.Kind.Open);
-        if (_running is null) await FindRunning(front);
+        if (_running is null)
+        {
+            await FindRunning(front);
+            _follow?.GoHome();
+        }
         FocusRunning();
     }
 

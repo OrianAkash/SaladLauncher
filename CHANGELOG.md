@@ -4,6 +4,11 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Console mode: after a game started, the controller sometimes kept moving the home screen behind it instead of playing the game. The launcher now checks which window is really in front, and hands the front to the game that is on screen.
+- Console mode: pressing the Home button in a game that keeps itself on top of everything gave the controller to a home screen nobody could see. The home screen now comes over such a game too.
+
 ## [1.12.1] - 2026-12-31
 
 ### Changed
