@@ -4,6 +4,8 @@ All notable changes to Salad Launcher are written here. The format follows [Keep
 
 ## [Unreleased]
 
+## [1.12.2] - 2027-01-02
+
 ### Fixed
 
 - Console mode: after a game started, the controller sometimes kept moving the home screen behind it instead of playing the game. The launcher now checks which window is really in front, and hands the front to the game that is on screen.
@@ -247,7 +249,8 @@ The first public release.
 - Frosted glass window that takes on the colors of the picked game.
 - Installer, and updates from GitHub Releases: the launcher checks in the background and shows an Update button when a new version is ready.
 
-[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.2...HEAD
+[1.12.2]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.1...v1.12.2
 [1.12.1]: https://github.com/OrianAkash/SaladLauncher/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/OrianAkash/SaladLauncher/compare/v1.10.0...v1.11.0
